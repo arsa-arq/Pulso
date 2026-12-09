@@ -27,7 +27,7 @@ export const server = createServer(async (request, response) => {
   if (path.endsWith("/")) path += "index.html";
   const file = normalize(root + path.slice(1));
   const type = types.get(extname(file));
-  if (!file.startsWith(root) || file.split(sep).some((part) => part.startsWith(".")) || !type) {
+  if (!file.startsWith(root) || file.slice(root.length).split(sep).some((part) => part.startsWith(".")) || !type) {
     response.writeHead(404).end();
     return;
   }
