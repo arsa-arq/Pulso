@@ -267,3 +267,7 @@ summary .icon{margin-inline-end:0;color:var(--accent)}
   .summary table{font-size:.8125rem}
   dialog .fields{grid-template-columns:minmax(0,1fr)}
 }
+.button-link{display:inline-flex;align-items:center;gap:.35rem;min-height:44px;padding:.25rem .7rem;border:1px solid #ded9fd;font-weight:650;text-decoration:none;margin-inline-end:auto}
+.button-link[aria-disabled]{opacity:.55;cursor:not-allowed}
+.button-link[hidden],.email-hint[hidden]{display:none}
+.email-hint{display:block;margin-top:.35rem;color:var(--muted);text-align:end}

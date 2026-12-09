@@ -3,7 +3,7 @@ import { get, element, button } from "./dom.js";
 import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
-  stageDelays, storageKey, taskNeedsAttention, validateWorkspace, dateFormat
+  stageDelays, statusEmail, storageKey, taskNeedsAttention, validateWorkspace, dateFormat
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { renderGantt, renderRoadmap, renderSprintChart } from "./charts.js";
@@ -499,7 +499,31 @@ function openTask(stage, task) {
   taskForm.elements.sprintId.value = task?.sprintId ?? (!task ? currentBoard().activeSprintId ?? "" : "");
   for (const field of ["blocked", "points", "epic"]) taskForm.elements[field].value = task?.[field] ?? "";
   refreshTaskOwners(currentBoard(), task?.owner ?? "");
+  updateStatusEmail();
   taskDialog.showModal();
+}
+
+function updateStatusEmail() {
+  const link = get("email-task");
+  const hint = get("email-task-hint");
+  const board = workspace.boards.find((item) => item.id === editingTask?.boardId);
+  const task = board?.tasks.find((item) => item.id === editingTask.taskId);
+  link.hidden = hint.hidden = !task;
+  if (!task) return;
+  const email = statusEmail(board, task, localDate(new Date()));
+  const ready = Boolean(email.to);
+  link.toggleAttribute("aria-disabled", !ready);
+  if (ready) {
+    const query = `subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`;
+    link.href = `mailto:${encodeURIComponent(email.to).replace("%40", "@")}?${query}`;
+  } else {
+    link.removeAttribute("href");
+  }
+  hint.textContent = ready
+    ? `Abre tu programa de correo con un mensaje para ${email.to} con los datos guardados de la tarea.`
+    : !task.owner
+      ? "Asigna y guarda un responsable para enviarle el estado por correo."
+      : `Añade el correo de ${task.owner} en Configurar tablero › Responsables.`;
 }
 
 function trimmedValue(input) {
@@ -935,6 +959,7 @@ channel?.addEventListener("message", (event) => {
     }
     editingTask.initialOwner = savedTask?.owner ?? "";
     refreshTaskOwners(board, selected);
+    updateStatusEmail();
   }
   observeHistory(workspace, new Date().toISOString());
   render();

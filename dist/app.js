@@ -276,6 +276,41 @@ function stageDelays(board, today, now = Date.now()) {
   });
 }
 
+function statusEmail(board, task, today) {
+  const stage = boardStages(board).find((item) => item.id === task.stage);
+  const owner = board.owners?.find((item) => normalize(item.name) === normalize(task.owner || ""));
+  const sprint = board.sprints?.find((item) => item.id === task.sprintId);
+  const day = (value) => value ? dateFormat.format(new Date(value + "T00:00:00")) : "";
+  const overdue = !stage?.complete && task.due && task.due < today;
+  const description = (task.description || "").trim();
+  const details = [
+    `- Estado: ${stage?.name ?? "Sin estado"}${stage?.complete ? " (terminada)" : ""}`,
+    task.priority && `- Prioridad: ${task.priority}`,
+    task.startDate && `- Inicio previsto: ${day(task.startDate)}`,
+    task.due && `- Vencimiento: ${day(task.due)}${overdue ? " (vencida)" : ""}`,
+    task.blocked && `- Bloqueo: ${task.blocked}`,
+    sprint && `- Sprint: ${sprint.name}`,
+    task.points !== "" && task.points != null && `- Puntos de historia: ${task.points}`,
+    task.epic && `- Épica o entrega: ${task.epic}`
+  ].filter(Boolean);
+  const name = owner?.name || task.owner;
+  const lines = [
+    name ? `Hola ${name},` : "Hola,",
+    "",
+    `Te comparto el estado de la tarea «${task.title}» del tablero «${board.name}»:`,
+    "",
+    ...details,
+    ...(description ? ["", `Descripción: ${description.length > 600 ? description.slice(0, 600) + "…" : description}`] : []),
+    "",
+    "Enviado desde Pulso."
+  ];
+  return {
+    to: owner?.email ?? "",
+    subject: `Estado de la tarea: ${task.title} · ${stage?.name ?? "Sin estado"}`,
+    body: lines.join("\n")
+  };
+}
+
 // ---- src/storage.js ----
 // Almacenamiento: IndexedDB con respaldo en localStorage.
 
@@ -1144,7 +1179,31 @@ function openTask(stage, task) {
   taskForm.elements.sprintId.value = task?.sprintId ?? (!task ? currentBoard().activeSprintId ?? "" : "");
   for (const field of ["blocked", "points", "epic"]) taskForm.elements[field].value = task?.[field] ?? "";
   refreshTaskOwners(currentBoard(), task?.owner ?? "");
+  updateStatusEmail();
   taskDialog.showModal();
+}
+
+function updateStatusEmail() {
+  const link = get("email-task");
+  const hint = get("email-task-hint");
+  const board = workspace.boards.find((item) => item.id === editingTask?.boardId);
+  const task = board?.tasks.find((item) => item.id === editingTask.taskId);
+  link.hidden = hint.hidden = !task;
+  if (!task) return;
+  const email = statusEmail(board, task, localDate(new Date()));
+  const ready = Boolean(email.to);
+  link.toggleAttribute("aria-disabled", !ready);
+  if (ready) {
+    const query = `subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`;
+    link.href = `mailto:${encodeURIComponent(email.to).replace("%40", "@")}?${query}`;
+  } else {
+    link.removeAttribute("href");
+  }
+  hint.textContent = ready
+    ? `Abre tu programa de correo con un mensaje para ${email.to} con los datos guardados de la tarea.`
+    : !task.owner
+      ? "Asigna y guarda un responsable para enviarle el estado por correo."
+      : `Añade el correo de ${task.owner} en Configurar tablero › Responsables.`;
 }
 
 function trimmedValue(input) {
@@ -1580,6 +1639,7 @@ channel?.addEventListener("message", (event) => {
     }
     editingTask.initialOwner = savedTask?.owner ?? "";
     refreshTaskOwners(board, selected);
+    updateStatusEmail();
   }
   observeHistory(workspace, new Date().toISOString());
   render();

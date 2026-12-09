@@ -252,3 +252,38 @@ export function stageDelays(board, today, now = Date.now()) {
     return { stage, active: active.length, overdue, averageHours: active.length ? hours / active.length : null };
   });
 }
+
+export function statusEmail(board, task, today) {
+  const stage = boardStages(board).find((item) => item.id === task.stage);
+  const owner = board.owners?.find((item) => normalize(item.name) === normalize(task.owner || ""));
+  const sprint = board.sprints?.find((item) => item.id === task.sprintId);
+  const day = (value) => value ? dateFormat.format(new Date(value + "T00:00:00")) : "";
+  const overdue = !stage?.complete && task.due && task.due < today;
+  const description = (task.description || "").trim();
+  const details = [
+    `- Estado: ${stage?.name ?? "Sin estado"}${stage?.complete ? " (terminada)" : ""}`,
+    task.priority && `- Prioridad: ${task.priority}`,
+    task.startDate && `- Inicio previsto: ${day(task.startDate)}`,
+    task.due && `- Vencimiento: ${day(task.due)}${overdue ? " (vencida)" : ""}`,
+    task.blocked && `- Bloqueo: ${task.blocked}`,
+    sprint && `- Sprint: ${sprint.name}`,
+    task.points !== "" && task.points != null && `- Puntos de historia: ${task.points}`,
+    task.epic && `- Épica o entrega: ${task.epic}`
+  ].filter(Boolean);
+  const name = owner?.name || task.owner;
+  const lines = [
+    name ? `Hola ${name},` : "Hola,",
+    "",
+    `Te comparto el estado de la tarea «${task.title}» del tablero «${board.name}»:`,
+    "",
+    ...details,
+    ...(description ? ["", `Descripción: ${description.length > 600 ? description.slice(0, 600) + "…" : description}`] : []),
+    "",
+    "Enviado desde Pulso."
+  ];
+  return {
+    to: owner?.email ?? "",
+    subject: `Estado de la tarea: ${task.title} · ${stage?.name ?? "Sin estado"}`,
+    body: lines.join("\n")
+  };
+}

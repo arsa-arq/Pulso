@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   defaultStages, ganttPeriods, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
-  prepareWorkspace, recordSprintWork, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
+  prepareWorkspace, recordSprintWork, statusEmail, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -121,4 +121,24 @@ test("ganttPeriods genera meses y trimestres completos", () => {
 
 test("normalize ignora mayúsculas y tildes", () => {
   assert.equal(normalize("Épica Única"), "epica unica");
+});
+
+test("statusEmail arma el correo de estado para el responsable", () => {
+  const board = {
+    name: "Obra",
+    owners: [{ id: "o", name: "Ana Pérez", email: "ana@example.com", color: "#000" }],
+    sprints: [{ id: "s", name: "Sprint 3" }],
+    tasks: []
+  };
+  const task = { title: "Planos", stage: "doing", owner: "ana pérez", due: "2026-03-01", blocked: "Falta firma", sprintId: "s", points: "", description: "" };
+  const email = statusEmail(board, task, "2026-03-05");
+  assert.equal(email.to, "ana@example.com");
+  assert.equal(email.subject, "Estado de la tarea: Planos · En curso");
+  assert.match(email.body, /^Hola Ana Pérez,/);
+  assert.match(email.body, /- Estado: En curso\n/);
+  assert.match(email.body, /\(vencida\)/);
+  assert.match(email.body, /- Bloqueo: Falta firma/);
+  assert.match(email.body, /- Sprint: Sprint 3/);
+  assert.doesNotMatch(email.body, /Puntos|Prioridad|Descripción/);
+  assert.equal(statusEmail(board, { ...task, owner: "Luis" }, "2026-03-05").to, "", "sin correo si no está en el directorio");
 });

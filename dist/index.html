@@ -137,7 +137,8 @@
       </div>
       <label>Épica o entrega<input name="epic" maxlength="80"></label>
       <label>Prioridad<select name="priority"><option value="">Sin prioridad</option><option value="Alta">Alta</option><option value="Media">Media</option><option value="Baja">Baja</option></select></label>
-      <footer class="dialog-actions"><button id="delete-task" type="button" class="danger">Eliminar</button><button class="primary">Guardar tarea</button></footer>
+      <footer class="dialog-actions"><a id="email-task" class="quiet button-link" aria-describedby="email-task-hint"><span class="icon" aria-hidden="true">✉</span>Enviar estado por correo</a><button id="delete-task" type="button" class="danger">Eliminar</button><button class="primary">Guardar tarea</button></footer>
+      <small id="email-task-hint" class="email-hint"></small>
     </form>
   </dialog>
   <dialog id="board-dialog" aria-labelledby="board-heading">

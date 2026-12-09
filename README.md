@@ -12,6 +12,8 @@ Crea un tablero por proyecto y usa **Nueva tarea** para registrar pendientes. Ab
 
 Para mover una tarea, toma la tarjeta por el asa **⠿** y suéltala en la columna de destino. En móvil, suéltala sobre el botón del estado encima de la lista.
 
+En una tarea guardada, **Enviar estado por correo** abre tu programa de correo con un mensaje para el responsable: estado, vencimiento (y si está vencida), bloqueo, sprint, prioridad y demás datos guardados. Tú revisas y envías el correo. El responsable debe tener correo en **Configurar tablero › Responsables**.
+
 Abre **Configurar tablero** para renombrarlo y añadir, renombrar o eliminar estados. Cada tablero conserva al menos un estado. Si eliminas un estado con tareas, elige a cuál moverlas y guarda los cambios. Marca **Cuenta como tarea hecha** en los estados que deben sumar al indicador de progreso.
 
 El **Dashboard del tablero activo** permite guardar un periodo y una meta de tareas terminadas por tablero. Por defecto muestra los últimos 14 días. Cuenta cada tarea conservada una vez si entró a un estado de finalización durante el periodo e incluye el tiempo medio hasta el primer cierre de las tareas con fecha de creación registrada. La tabla de atrasos es una foto actual: muestra cuántas tareas siguen activas y vencidas, y cuánto tiempo llevan en su estado actual. El historial se guarda con cada tarea y se incluye en el JSON. En las tareas anteriores a esta función, el seguimiento empieza cuando se abre la versión actualizada.
