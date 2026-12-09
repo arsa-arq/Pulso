@@ -939,4 +939,24 @@ channel?.addEventListener("message", (event) => {
   observeHistory(workspace, new Date().toISOString());
   render();
 });
+let installPrompt;
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  get("install").hidden = false;
+});
+window.addEventListener("appinstalled", () => {
+  installPrompt = null;
+  get("install").hidden = true;
+});
+get("install").addEventListener("click", async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  get("install").hidden = true;
+});
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
 start();
