@@ -89,6 +89,8 @@ progress::-moz-progress-bar{background:#177a69}
 .empty{padding:.45rem .4rem;font-size:.9rem}
 #stages{display:none}
 .backup{margin-top:.55rem}
+.backup-tools{display:flex;flex-wrap:wrap;gap:.5rem;max-width:1480px;margin:auto;padding:0 clamp(.75rem,3vw,2rem) 1.5rem}
+.local-warning{color:#ffd54a;font-weight:700}
 #status:not(:empty){padding:.4rem;margin-bottom:.75rem;background:#fff1f2}
 dialog{width:min(100% - 1.5rem,32rem);border:1px solid var(--line);border-top:4px solid var(--accent);padding:.85rem;color:var(--ink);box-shadow:0 20px 70px #13102655;max-height:calc(100dvh - 1.5rem)}
 dialog::backdrop{background:#18143288}

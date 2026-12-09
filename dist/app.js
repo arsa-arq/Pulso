@@ -112,24 +112,140 @@ function initialWorkspace() {
 }
 
 let workspace;
-try {
-  const saved = localStorage.getItem(storageKey);
-  workspace = saved ? JSON.parse(saved) : initialWorkspace();
-  if (workspace.version !== 1 || !workspace.boards.some((board) => board.id === workspace.activeId)) {
-    throw new Error("Formato desconocido");
+let storage;
+let saveError = false;
+let persistenceRequested = false;
+const channel = "BroadcastChannel" in window ? new BroadcastChannel("pulso") : null;
+const sizeFormat = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 });
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return sizeFormat.format(bytes / 1024) + " KB";
+  return sizeFormat.format(bytes / 1024 / 1024) + " MB";
+}
+
+function openIndexedDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("pulso", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("workspace");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error("IndexedDB bloqueada"));
+  });
+}
+
+async function openStorage() {
+  try {
+    const database = await openIndexedDb();
+    const run = (mode, action) => new Promise((resolve, reject) => {
+      const transaction = database.transaction("workspace", mode);
+      const request = action(transaction.objectStore("workspace"));
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error ?? new Error("Escritura cancelada"));
+    });
+    return {
+      kind: "indexeddb",
+      load: async () => (await run("readonly", (store) => store.get("current"))) ?? null,
+      save: (text) => run("readwrite", (store) => store.put(text, "current"))
+    };
+  } catch {
+    return {
+      kind: "localstorage",
+      load: async () => localStorage.getItem(storageKey),
+      save: async (text) => localStorage.setItem(storageKey, text)
+    };
   }
+}
+
+function validateWorkspace(data) {
+  if (!data || typeof data !== "object" || data.version !== 1 || !Array.isArray(data.boards) || !data.boards.length) {
+    throw new Error("El archivo no es una copia de Pulso.");
+  }
+  for (const board of data.boards) {
+    if (typeof board?.id !== "string" || typeof board.name !== "string" || !Array.isArray(board.tasks)) {
+      throw new Error("La copia tiene un tablero incompleto.");
+    }
+    for (const task of board.tasks) {
+      if (typeof task?.id !== "string" || typeof task.title !== "string" || typeof task.stage !== "string") {
+        throw new Error(`La copia tiene una tarea incompleta en «${board.name}».`);
+      }
+    }
+  }
+  if (!data.boards.some((board) => board.id === data.activeId)) data.activeId = data.boards[0].id;
+  return data;
+}
+
+function prepareWorkspace(data) {
   const now = new Date().toISOString();
-  const sprintsMigrated = prepareSprints(workspace);
-  const tasksObserved = observeHistory(workspace, now);
-  const scopeObserved = recordSprintWork(workspace, now);
-  if (!saved || sprintsMigrated || tasksObserved || scopeObserved) {
-    localStorage.setItem(storageKey, JSON.stringify(workspace));
+  const sprintsMigrated = prepareSprints(data);
+  const tasksObserved = observeHistory(data, now);
+  const scopeObserved = recordSprintWork(data, now);
+  return sprintsMigrated || tasksObserved || scopeObserved;
+}
+
+let saving = Promise.resolve();
+function persist(data) {
+  const text = JSON.stringify(data);
+  saving = saving.then(() => storage.save(text)).then(() => {
+    if (saveError) get("status").textContent = "";
+    saveError = false;
+    channel?.postMessage(text);
+    checkStorage(text.length);
+  }, () => {
+    saveError = true;
+    get("status").textContent = "No se pudo guardar el último cambio. Descarga una copia de los tableros y revisa el espacio del navegador.";
+  });
+  if (!persistenceRequested) {
+    persistenceRequested = true;
+    navigator.storage?.persist?.().catch(() => {});
   }
-} catch {
-  workspace = initialWorkspace();
-  get("status").textContent = "Pulso no pudo abrir el almacenamiento local. Revisa los permisos del navegador y recarga la página.";
-  document.querySelector("main").inert = true;
-  document.querySelector("header").after(get("status"));
+  return saving;
+}
+
+async function checkStorage(dataSize) {
+  const label = get("local");
+  let text = `Guardado en este navegador · ${formatBytes(dataSize)}`;
+  let warning = "";
+  if (storage.kind === "localstorage") {
+    if (dataSize * 2 > 4 * 1024 * 1024) warning = "Los datos se acercan al límite del navegador (unos 5 MB). Descarga una copia de los tableros.";
+  } else {
+    const estimate = await navigator.storage?.estimate?.().catch(() => null);
+    if (estimate?.quota && estimate.usage / estimate.quota > 0.8) {
+      warning = `El espacio del navegador para Pulso está al ${Math.round(estimate.usage / estimate.quota * 100)} %. Descarga una copia de los tableros.`;
+    }
+  }
+  label.textContent = text;
+  label.classList.toggle("local-warning", Boolean(warning));
+  label.title = warning;
+  if (warning && !saveError) get("status").textContent = warning;
+}
+
+async function start() {
+  const main = document.querySelector("main");
+  main.inert = true;
+  try {
+    storage = await openStorage();
+    let saved = await storage.load();
+    let migrated = false;
+    if (saved == null && storage.kind === "indexeddb") {
+      saved = localStorage.getItem(storageKey);
+      migrated = saved != null;
+    }
+    workspace = saved ? JSON.parse(saved) : initialWorkspace();
+    if (workspace.version !== 1 || !workspace.boards.some((board) => board.id === workspace.activeId)) {
+      throw new Error("Formato desconocido");
+    }
+    if (prepareWorkspace(workspace) || !saved || migrated) await storage.save(JSON.stringify(workspace));
+    main.inert = false;
+    checkStorage(JSON.stringify(workspace).length);
+  } catch {
+    workspace = initialWorkspace();
+    get("status").textContent = "Pulso no pudo abrir los datos guardados. Revisa los permisos del navegador y recarga la página, o importa una copia.";
+    get("export").hidden = true;
+    document.querySelector("header").after(get("status"));
+  }
+  render();
 }
 
 let activeStage = "todo";
@@ -140,20 +256,21 @@ let removedStages = [];
 const currentBoard = () => workspace.boards.find((board) => board.id === workspace.activeId);
 
 function commit(update) {
+  let next;
   try {
-    const saved = localStorage.getItem(storageKey);
-    const next = saved ? JSON.parse(saved) : structuredClone(workspace);
-    observeHistory(next, new Date().toISOString());
+    const now = new Date().toISOString();
+    next = structuredClone(workspace);
+    observeHistory(next, now);
     prepareSprints(next);
     update(next);
-    recordSprintWork(next, new Date().toISOString());
-    localStorage.setItem(storageKey, JSON.stringify(next));
-    workspace = next;
+    recordSprintWork(next, now);
   } catch {
-    get("status").textContent = "No se guardó el cambio. Revisa el almacenamiento del navegador o recarga la página.";
+    get("status").textContent = "No se guardó el cambio porque los datos cambiaron. Recarga la página e inténtalo de nuevo.";
     return false;
   }
-  get("status").textContent = "";
+  workspace = next;
+  if (!saveError) get("status").textContent = "";
+  persist(workspace);
   return true;
 }
 
@@ -1348,19 +1465,50 @@ get("report-views").addEventListener("click", (event) => {
   for (const tab of get("report-views").children) tab.setAttribute("aria-pressed", String(tab === view));
   renderDashboard(currentBoard());
 });
-get("export").addEventListener("click", () => {
+function downloadWorkspace(name) {
   const blob = new Blob([JSON.stringify(workspace, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const link = element("a");
   link.href = url;
-  link.download = "pulso-tableros.json";
+  link.download = `${name}-${localDate(new Date())}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+get("export").addEventListener("click", () => downloadWorkspace("pulso-tableros"));
+get("import").addEventListener("click", () => get("import-file").click());
+get("import-file").addEventListener("change", async (event) => {
+  const [file] = event.target.files;
+  event.target.value = "";
+  if (!file) return;
+  let imported;
+  try {
+    imported = validateWorkspace(JSON.parse(await file.text()));
+  } catch (error) {
+    get("status").textContent = `No se importó «${file.name}». ${error instanceof SyntaxError ? "El archivo no es un JSON válido." : error.message}`;
+    return;
+  }
+  const tasks = imported.boards.reduce((total, board) => total + board.tasks.length, 0);
+  const question = `¿Reemplazar todos los tableros actuales por la copia «${file.name}»? ` +
+    `Contiene ${imported.boards.length} tablero(s) y ${tasks} tarea(s). ` +
+    "Antes se descargará una copia de los datos actuales.";
+  if (!confirm(question)) return;
+  if (!document.querySelector("main").inert) downloadWorkspace("pulso-antes-de-importar");
+  prepareWorkspace(imported);
+  workspace = imported;
+  document.querySelector("main").inert = false;
+  get("export").hidden = false;
+  get("status").textContent = "";
+  await persist(workspace);
+  if (!saveError) get("status").textContent = `Copia importada: ${imported.boards.length} tablero(s) y ${tasks} tarea(s).`;
+  activeStage = "todo";
+  get("search").value = "";
+  render();
 });
-window.addEventListener("storage", (event) => {
-  if (event.key !== storageKey || !event.newValue) return;
+channel?.addEventListener("message", (event) => {
+  if (typeof event.data !== "string") return;
   const previousBoard = taskDialog.open && workspace.boards.find((board) => board.id === editingTask.boardId);
-  workspace = JSON.parse(event.newValue);
+  workspace = JSON.parse(event.data);
   if (taskDialog.open) {
     const board = workspace.boards.find((item) => item.id === editingTask.boardId);
     let selected = taskForm.elements.owner.value;
@@ -1378,4 +1526,4 @@ window.addEventListener("storage", (event) => {
   observeHistory(workspace, new Date().toISOString());
   render();
 });
-render();
+start();

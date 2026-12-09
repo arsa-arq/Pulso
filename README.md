@@ -18,7 +18,9 @@ El **Dashboard del tablero activo** permite guardar un periodo y una meta de tar
 
 Cada tablero puede guardar varios sprints con fechas y meta propias. En cada tarjeta asigna un sprint, responsable, puntos de historia, épica o entrega y, si hace falta, un motivo de bloqueo. **Scrum / Kanban** lleva al tablero, **Burndown** compara puntos restantes con la guía ideal, **Burnup** muestra alcance y puntos completados, **Flujo acumulado** muestra tareas por estado y **Roadmap** reúne las épicas por sprint. Los gráficos se calculan con los cambios registrados de asignación, estimación y estado. Puedes consultar los valores en **Ver datos diarios**.
 
-Los datos se guardan en el perfil del navegador. **Descargar copia de los tableros** exporta un JSON con los tableros y sus tareas. El archivo queda listo para una futura migración. Para revisar el diseño móvil durante la etapa local, activa la vista de dispositivo en las herramientas de desarrollo del navegador.
+Los datos se guardan en el perfil del navegador, en IndexedDB. La primera vez que se abre esta versión, Pulso copia los datos que tenía en `localStorage`. Esa copia antigua se conserva como respaldo. Si el navegador no permite IndexedDB, Pulso sigue usando `localStorage`. La cabecera muestra el tamaño de los datos y avisa si el espacio del navegador supera el 80 %.
+
+**Descargar copia de los tableros** exporta un JSON con fecha (`pulso-tableros-AAAA-MM-DD.json`). **Importar copia** restaura un JSON exportado. Pulso valida el archivo, pide confirmación y antes descarga una copia de los datos actuales (`pulso-antes-de-importar-…`). La importación reemplaza todos los tableros. Las pestañas abiertas de Pulso se sincronizan entre sí. Para revisar el diseño móvil durante la etapa local, activa la vista de dispositivo en las herramientas de desarrollo del navegador.
 
 ## Etapa 2 · Piloto colaborativo
 

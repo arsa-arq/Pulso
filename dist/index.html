@@ -18,7 +18,7 @@
         <label class="board-picker">Tablero <select id="boards"></select></label>
         <button id="new-task" class="primary" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nueva tarea</button>
       </div>
-      <span class="local">Guardado en este navegador</span>
+      <span id="local" class="local">Guardado en este navegador</span>
       <div class="top-actions" role="group" aria-label="Acciones del tablero">
         <button id="new-board" class="quiet" type="button" aria-label="Nuevo tablero" title="Nuevo tablero"><span class="icon icon-board" aria-hidden="true"><span class="board-icon-plus">+</span></span></button>
         <button id="configure-board" class="quiet" type="button" aria-label="Configurar tablero" title="Configurar tablero"><span class="icon icon-settings" aria-hidden="true">⚙︎</span></button>
@@ -106,8 +106,12 @@
       </div>
       <p id="dashboard-error" role="alert"></p>
     </details>
-    <button id="export" class="quiet backup"><span class="icon" aria-hidden="true">↓</span>Descargar copia de los tableros</button>
   </main>
+  <footer class="backup-tools">
+    <button id="export" class="quiet backup" type="button"><span class="icon" aria-hidden="true">↓</span>Descargar copia de los tableros</button>
+    <button id="import" class="quiet backup" type="button"><span class="icon" aria-hidden="true">↑</span>Importar copia</button>
+    <input id="import-file" type="file" accept="application/json,.json" hidden>
+  </footer>
   <dialog id="task-dialog" aria-labelledby="task-heading">
     <form id="task-form">
       <header class="dialog-heading"><h2 id="task-heading"></h2><button type="button" class="quiet close" aria-label="Cerrar">×</button></header>
