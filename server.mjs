@@ -1,16 +1,33 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { extname, normalize, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const routes = new Map([
-  ["/", ["index.html", "text/html"]],
-  ["/index.html", ["index.html", "text/html"]],
-  ["/style.css", ["style.css", "text/css"]],
-  ["/app.js", ["app.js", "text/javascript"]]
+const root = fileURLToPath(new URL("./dist/", import.meta.url));
+const types = new Map([
+  [".html", "text/html"],
+  [".css", "text/css"],
+  [".js", "text/javascript"],
+  [".json", "application/json"],
+  [".webmanifest", "application/manifest+json"],
+  [".png", "image/png"],
+  [".svg", "image/svg+xml"]
 ]);
 const port = Number(process.env.PULSO_PORT ?? 4317);
+const host = process.env.PULSO_HOST ?? "127.0.0.1";
+
 export const server = createServer(async (request, response) => {
-  const route = routes.get(request.url.split("?")[0]);
-  if (!route) {
+  let path;
+  try {
+    path = decodeURIComponent(new URL(request.url, "http://pulso").pathname);
+  } catch {
+    response.writeHead(400).end();
+    return;
+  }
+  if (path.endsWith("/")) path += "index.html";
+  const file = normalize(root + path.slice(1));
+  const type = types.get(extname(file));
+  if (!file.startsWith(root) || file.split(sep).some((part) => part.startsWith(".")) || !type) {
     response.writeHead(404).end();
     return;
   }
@@ -19,12 +36,11 @@ export const server = createServer(async (request, response) => {
     return;
   }
   try {
-    const [filename, type] = route;
-    const file = await readFile(new URL("./dist/" + filename, import.meta.url));
-    response.writeHead(200, { "Content-Type": type + "; charset=utf-8", "Cache-Control": "no-store" });
-    response.end(request.method === "HEAD" ? undefined : file);
-  } catch {
-    response.writeHead(500).end();
+    const body = await readFile(file);
+    response.writeHead(200, { "Content-Type": type + (type.startsWith("text") || type.includes("json") ? "; charset=utf-8" : ""), "Cache-Control": "no-cache" });
+    response.end(request.method === "HEAD" ? undefined : body);
+  } catch (error) {
+    response.writeHead(error.code === "ENOENT" || error.code === "EISDIR" ? 404 : 500).end();
   }
 });
-server.listen(port, "127.0.0.1", () => console.log(`Pulso · http://127.0.0.1:${port}/`));
+server.listen(port, host, () => console.log(`Pulso · http://${host}:${port}/`));

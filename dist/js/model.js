@@ -1,0 +1,254 @@
+// Modelo de datos de Pulso: funciones puras, sin acceso al DOM ni al almacenamiento.
+
+export const defaultStages = [
+  { id: "todo", name: "Por hacer" },
+  { id: "doing", name: "En curso" },
+  { id: "done", name: "Hechas", complete: true }
+];
+
+export const boardStages = (board) => board.stages ?? defaultStages;
+
+export const storageKey = "pulso.workspace.v1";
+
+export const dateFormat = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", year: "numeric" });
+
+export const durationNumber = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 });
+
+export const hour = 3600000;
+
+export function prepareSprints(data) {
+  let changed = false;
+  for (const board of data.boards) {
+    if (!board.period || board.sprints) continue;
+    const sprint = { ...board.period, id: crypto.randomUUID(), name: "Sprint inicial" };
+    board.sprints = [sprint];
+    board.activeSprintId = sprint.id;
+    changed = true;
+  }
+  return changed;
+}
+
+export function recordSprintWork(data, now) {
+  let changed = false;
+  for (const board of data.boards) {
+    const history = board.sprintWork ?? {};
+    const assigned = new Set();
+    const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+    for (const task of board.tasks) {
+      if (!task.sprintId) continue;
+      assigned.add(task.id);
+      const stage = stages.get(task.stage);
+      const events = history[task.id] ??= [];
+      const previous = events.at(-1);
+      const snapshot = { sprint: task.sprintId, stage: task.stage, name: stage.name, done: Boolean(stage.complete), points: Number(task.points) || 0 };
+      if (previous && Object.keys(snapshot).every((key) => previous[key] === snapshot[key])) continue;
+      events.push({ at: now, ...snapshot });
+      changed = true;
+    }
+    for (const [id, events] of Object.entries(history)) {
+      if (assigned.has(id) || !events.at(-1)?.sprint) continue;
+      events.push({ at: now, sprint: "" });
+      changed = true;
+    }
+    if (Object.keys(history).length) board.sprintWork = history;
+  }
+  return changed;
+}
+
+export function observeHistory(data, at) {
+  let changed = false;
+  for (const board of data.boards) {
+    for (const task of board.tasks) {
+      if (task.history) continue;
+      const stage = boardStages(board).find((item) => item.id === task.stage);
+      task.history = [{ at, stage: task.stage, name: stage?.name, kind: "observed" }];
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+export function recordStage(task, stageId, stages, history) {
+  const destination = stages.find((stage) => stage.id === stageId);
+  const source = stages.find((stage) => stage.id === history?.at(-1)?.stage);
+  const entry = { at: new Date().toISOString(), stage: stageId, name: destination?.name, kind: history ? "moved" : "created" };
+  task.history = history ?? [];
+  if (history?.at(-1)?.stage !== stageId) {
+    if (destination?.complete && !source?.complete) entry.finished = true;
+    task.history.push(entry);
+  }
+  task.stage = stageId;
+}
+
+export function initialWorkspace() {
+  const board = { id: crypto.randomUUID(), name: "Mi primer tablero", tasks: [] };
+  return { version: 1, activeId: board.id, boards: [board] };
+}
+
+export function validateWorkspace(data) {
+  if (!data || typeof data !== "object" || data.version !== 1 || !Array.isArray(data.boards) || !data.boards.length) {
+    throw new Error("El archivo no es una copia de Pulso.");
+  }
+  for (const board of data.boards) {
+    if (typeof board?.id !== "string" || typeof board.name !== "string" || !Array.isArray(board.tasks)) {
+      throw new Error("La copia tiene un tablero incompleto.");
+    }
+    for (const task of board.tasks) {
+      if (typeof task?.id !== "string" || typeof task.title !== "string" || typeof task.stage !== "string") {
+        throw new Error(`La copia tiene una tarea incompleta en «${board.name}».`);
+      }
+    }
+  }
+  if (!data.boards.some((board) => board.id === data.activeId)) data.activeId = data.boards[0].id;
+  return data;
+}
+
+export function prepareWorkspace(data, now = new Date().toISOString()) {
+  const sprintsMigrated = prepareSprints(data);
+  const tasksObserved = observeHistory(data, now);
+  const scopeObserved = recordSprintWork(data, now);
+  return sprintsMigrated || tasksObserved || scopeObserved;
+}
+
+export function normalize(value) {
+  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+}
+
+export function taskNeedsAttention(task, stage, today) {
+  return !stage.complete && (Boolean(task.blocked) || Boolean(task.due && task.due < today));
+}
+
+export function localDate(date) {
+  const parts = [date.getFullYear(), date.getMonth() + 1, date.getDate()];
+  return parts.map((part) => String(part).padStart(2, "0")).join("-");
+}
+
+export function defaultPeriod() {
+  const end = new Date();
+  const start = new Date(end);
+  start.setDate(start.getDate() - 13);
+  return { start: localDate(start), end: localDate(end), goal: "" };
+}
+
+export function formatDuration(hours) {
+  return hours >= 24 ? durationNumber.format(hours / 24) + " d" : durationNumber.format(hours) + " h";
+}
+
+export const selectedSprint = (board) => board.sprints?.find((sprint) => sprint.id === board.activeSprintId);
+
+export function sprintTimeline(board, sprint, now = Date.now()) {
+  const start = new Date(sprint.start + "T00:00:00");
+  const final = new Date(sprint.end + "T00:00:00");
+  const states = new Map(boardStages(board).map((stage) => [stage.id, stage.name]));
+  const changes = [];
+  for (const [id, events] of Object.entries(board.sprintWork ?? {})) {
+    if (!events.some((entry) => entry.sprint === sprint.id)) continue;
+    for (const entry of events) {
+      changes.push({ ...entry, id, time: Date.parse(entry.at) });
+      if (entry.sprint === sprint.id && !states.has(entry.stage)) states.set(entry.stage, entry.name);
+    }
+  }
+  changes.sort((left, right) => left.time - right.time);
+  const counts = new Map();
+  const current = new Map();
+  let scope = 0;
+  let done = 0;
+  let cursor = 0;
+  const days = [];
+  function advance(until) {
+    while (cursor < changes.length && changes[cursor].time < until) {
+      const entry = changes[cursor++];
+      const previous = current.get(entry.id);
+      if (previous) {
+        scope -= previous.points;
+        if (previous.done) done -= previous.points;
+        counts.set(previous.stage, counts.get(previous.stage) - 1);
+        current.delete(entry.id);
+      }
+      if (entry.sprint === sprint.id) {
+        current.set(entry.id, entry);
+        scope += entry.points;
+        if (entry.done) done += entry.points;
+        counts.set(entry.stage, (counts.get(entry.stage) ?? 0) + 1);
+      }
+    }
+  }
+  advance(start.getTime() + 1);
+  const openingRemaining = scope - done;
+  days.push({ label: "Inicio", scope: start.getTime() <= now ? scope : null, done, counts: new Map(counts) });
+  for (const date = new Date(start); date <= final; date.setDate(date.getDate() + 1)) {
+    const next = new Date(date);
+    next.setDate(next.getDate() + 1);
+    advance(Math.min(next.getTime(), now + 1));
+    days.push({
+      label: localDate(date).slice(5),
+      scope: date.getTime() <= now ? scope : null,
+      done,
+      counts: new Map(counts)
+    });
+  }
+  const initialRemaining = openingRemaining || (days[1].scope ?? 0) - days[1].done;
+  final.setDate(final.getDate() + 1);
+  const observed = changes.some((entry) => entry.sprint === sprint.id && entry.time <= now && entry.time < final.getTime());
+  return { states, days, initialRemaining, observed };
+}
+
+export function ganttPeriods(first, last, scale) {
+  const cursor = new Date(first);
+  if (scale === "week") {
+    cursor.setUTCDate(cursor.getUTCDate() - (cursor.getUTCDay() + 6) % 7);
+  } else if (scale !== "day") {
+    const months = scale === "year" ? 12 : scale === "quarter" ? 3 : 1;
+    cursor.setUTCDate(1);
+    cursor.setUTCMonth(Math.floor(cursor.getUTCMonth() / months) * months);
+  }
+  const periods = [];
+  const monthLabel = new Intl.DateTimeFormat("es-CO", { month: "short", year: "numeric", timeZone: "UTC" });
+  const weekLabel = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  while (cursor.getTime() <= last) {
+    const start = cursor.getTime();
+    const month = cursor.getUTCMonth();
+    const year = cursor.getUTCFullYear();
+    let label;
+    if (scale === "day") {
+      label = String(cursor.getUTCDate()).padStart(2, "0");
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    } else if (scale === "week") {
+      label = weekLabel.format(cursor);
+      cursor.setUTCDate(cursor.getUTCDate() + 7);
+    } else {
+      label = scale === "year" ? String(year) : scale === "quarter" ? `T${Math.floor(month / 3) + 1} · ${year}` : monthLabel.format(cursor);
+      cursor.setUTCMonth(month + (scale === "year" ? 12 : scale === "quarter" ? 3 : 1));
+    }
+    periods.push({ start, end: cursor.getTime(), label });
+  }
+  return periods;
+}
+
+export function periodMetrics(tasks, period) {
+  const start = new Date(period.start + "T00:00:00");
+  const end = new Date(period.end + "T00:00:00");
+  end.setDate(end.getDate() + 1);
+  const inPeriod = (entry) => {
+    const at = Date.parse(entry.at);
+    return at >= start.getTime() && at < end.getTime();
+  };
+  const created = tasks.filter((task) => task.history.some((entry) => entry.kind === "created" && inPeriod(entry))).length;
+  const finished = tasks.filter((task) => task.history.some((entry) => entry.finished && inPeriod(entry))).length;
+  const cycles = tasks.flatMap((task) => {
+    const origin = task.history[0];
+    const finish = task.history.find((entry) => entry.finished);
+    return origin.kind === "created" && finish && inPeriod(finish) ? [(Date.parse(finish.at) - Date.parse(origin.at)) / hour] : [];
+  });
+  const averageCycle = cycles.length ? cycles.reduce((sum, value) => sum + value, 0) / cycles.length : null;
+  return { created, finished, averageCycle };
+}
+
+export function stageDelays(board, today, now = Date.now()) {
+  return boardStages(board).filter((stage) => !stage.complete).map((stage) => {
+    const active = board.tasks.filter((task) => task.stage === stage.id);
+    const overdue = active.filter((task) => task.due && task.due < today).length;
+    const hours = active.reduce((total, task) => total + Math.max(0, now - Date.parse(task.history.at(-1).at)) / hour, 0);
+    return { stage, active: active.length, overdue, averageHours: active.length ? hours / active.length : null };
+  });
+}

@@ -1,0 +1,124 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  defaultStages, ganttPeriods, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
+  prepareWorkspace, recordSprintWork, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
+} from "../dist/js/model.js";
+
+const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
+
+test("recordStage marca el primer cierre solo al entrar a un estado terminado", () => {
+  const task = {};
+  recordStage(task, "todo", defaultStages);
+  assert.equal(task.history.length, 1);
+  assert.equal(task.history[0].kind, "created");
+  recordStage(task, "done", defaultStages, task.history);
+  assert.equal(task.history.at(-1).finished, true);
+  recordStage(task, "done", defaultStages, task.history);
+  assert.equal(task.history.length, 2, "repetir el mismo estado no añade eventos");
+});
+
+test("prepareSprints convierte el periodo antiguo en un sprint inicial", () => {
+  const data = { boards: [{ id: "b", tasks: [], period: { start: "2026-03-01", end: "2026-03-14", goal: "5" } }] };
+  assert.equal(prepareSprints(data), true);
+  const [sprint] = data.boards[0].sprints;
+  assert.equal(sprint.name, "Sprint inicial");
+  assert.equal(data.boards[0].activeSprintId, sprint.id);
+  assert.equal(prepareSprints(data), false);
+});
+
+test("observeHistory solo añade historial a tareas que no lo tienen", () => {
+  const data = { boards: [{ id: "b", tasks: [{ id: "t", stage: "todo" }, { id: "u", stage: "doing", history: [] }] }] };
+  assert.equal(observeHistory(data, at(1)), true);
+  assert.equal(data.boards[0].tasks[0].history[0].kind, "observed");
+  assert.deepEqual(data.boards[0].tasks[1].history, []);
+});
+
+test("recordSprintWork registra asignación, cambio y retiro del sprint", () => {
+  const task = { id: "t", stage: "todo", sprintId: "s", points: "3" };
+  const data = { boards: [{ id: "b", tasks: [task] }] };
+  assert.equal(recordSprintWork(data, at(1)), true);
+  assert.equal(recordSprintWork(data, at(1)), false, "sin cambios no hay evento nuevo");
+  task.stage = "done";
+  recordSprintWork(data, at(2));
+  task.sprintId = "";
+  recordSprintWork(data, at(3));
+  const events = data.boards[0].sprintWork.t;
+  assert.deepEqual(events.map((event) => event.sprint), ["s", "s", ""]);
+  assert.equal(events[1].done, true);
+  assert.equal(events[1].points, 3);
+});
+
+test("sprintTimeline calcula alcance y trabajo hecho por día", () => {
+  const sprint = { id: "s", start: "2026-03-02", end: "2026-03-04" };
+  const board = {
+    id: "b",
+    tasks: [],
+    sprintWork: {
+      a: [{ at: at(1), sprint: "s", stage: "todo", name: "Por hacer", done: false, points: 5 },
+        { at: at(3), sprint: "s", stage: "done", name: "Hechas", done: true, points: 5 }],
+      b: [{ at: at(2), sprint: "s", stage: "todo", name: "Por hacer", done: false, points: 3 }]
+    }
+  };
+  const { days, initialRemaining, observed } = sprintTimeline(board, sprint, Date.parse(at(10)));
+  assert.equal(observed, true);
+  assert.equal(initialRemaining, 5);
+  assert.deepEqual(days.map((day) => [day.scope, day.done]), [[5, 0], [8, 0], [8, 5], [8, 5]]);
+});
+
+test("periodMetrics cuenta creadas, terminadas y tiempo hasta el cierre", () => {
+  const tasks = [
+    { history: [{ at: at(1, "08:00"), kind: "created" }, { at: at(1, "20:00"), finished: true }] },
+    { history: [{ at: at(2), kind: "created" }] },
+    { history: [{ at: at(1), kind: "observed" }, { at: at(2), finished: true }] }
+  ];
+  const result = periodMetrics(tasks, { start: "2026-03-01", end: "2026-03-02" });
+  assert.deepEqual(result, { created: 2, finished: 2, averageCycle: 12 });
+  assert.equal(periodMetrics(tasks, { start: "2026-03-05", end: "2026-03-06" }).averageCycle, null);
+});
+
+test("stageDelays resume tareas activas y vencidas por estado", () => {
+  const board = { tasks: [
+    { stage: "todo", due: "2026-03-01", history: [{ at: at(1, "00:00") }] },
+    { stage: "todo", history: [{ at: at(2, "00:00") }] },
+    { stage: "done", due: "2026-03-01", history: [{ at: at(1) }] }
+  ] };
+  const [todo, doing] = stageDelays(board, "2026-03-03", Date.parse(at(3, "00:00")));
+  assert.deepEqual([todo.active, todo.overdue, todo.averageHours], [2, 1, 36]);
+  assert.deepEqual([doing.active, doing.averageHours], [0, null]);
+});
+
+test("taskNeedsAttention detecta bloqueadas y vencidas, no terminadas", () => {
+  const open = { complete: false };
+  assert.equal(taskNeedsAttention({ blocked: "Proveedor" }, open, "2026-03-05"), true);
+  assert.equal(taskNeedsAttention({ due: "2026-03-01" }, open, "2026-03-05"), true);
+  assert.equal(taskNeedsAttention({ due: "2026-03-01" }, { complete: true }, "2026-03-05"), false);
+  assert.equal(taskNeedsAttention({}, open, "2026-03-05"), false);
+});
+
+test("validateWorkspace acepta copias válidas y rechaza las incompletas", () => {
+  const data = initialWorkspace();
+  data.activeId = "otro";
+  assert.equal(validateWorkspace(data).activeId, data.boards[0].id, "corrige el tablero activo");
+  assert.throws(() => validateWorkspace({ version: 2, boards: [] }), /no es una copia/);
+  assert.throws(() => validateWorkspace({ version: 1, boards: [{ id: "b", name: "B" }] }), /tablero incompleto/);
+  assert.throws(() => validateWorkspace({ version: 1, boards: [{ id: "b", name: "B", tasks: [{ id: "t" }] }] }), /tarea incompleta/);
+});
+
+test("prepareWorkspace no informa cambios en datos ya preparados", () => {
+  const data = initialWorkspace();
+  data.boards[0].tasks.push({ id: "t", title: "T", stage: "todo" });
+  assert.equal(prepareWorkspace(data, at(1)), true);
+  assert.equal(prepareWorkspace(data, at(2)), false);
+});
+
+test("ganttPeriods genera meses y trimestres completos", () => {
+  const months = ganttPeriods(Date.UTC(2026, 0, 15), Date.UTC(2026, 2, 3), "month");
+  assert.equal(months.length, 3);
+  assert.equal(new Date(months[0].start).getUTCDate(), 1);
+  assert.equal(ganttPeriods(Date.UTC(2026, 1, 1), Date.UTC(2026, 4, 1), "quarter").map((p) => p.label).join(" | "), "T1 · 2026 | T2 · 2026");
+});
+
+test("normalize ignora mayúsculas y tildes", () => {
+  assert.equal(normalize("Épica Única"), "epica unica");
+});

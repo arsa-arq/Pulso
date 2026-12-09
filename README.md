@@ -22,6 +22,17 @@ Los datos se guardan en el perfil del navegador, en IndexedDB. La primera vez qu
 
 **Descargar copia de los tableros** exporta un JSON con fecha (`pulso-tableros-AAAA-MM-DD.json`). **Importar copia** restaura un JSON exportado. Pulso valida el archivo, pide confirmación y antes descarga una copia de los datos actuales (`pulso-antes-de-importar-…`). La importación reemplaza todos los tableros. Las pestañas abiertas de Pulso se sincronizan entre sí. Para revisar el diseño móvil durante la etapa local, activa la vista de dispositivo en las herramientas de desarrollo del navegador.
 
+## Estructura y pruebas
+
+- `dist/index.html` y `dist/style.css`: página y estilos.
+- `dist/js/app.js`: interfaz, diálogos y eventos.
+- `dist/js/model.js`: reglas de datos sin DOM (historial, sprints, métricas, validación de copias).
+- `dist/js/charts.js`: burndown, burnup, CFD, roadmap y Gantt.
+- `dist/js/storage.js`: IndexedDB con respaldo en `localStorage`.
+- `tests/`: pruebas del modelo. Ejecuta `npm test` (Node 20 o superior, sin dependencias).
+
+El código usa módulos ES nativos, así que no hay paso de compilación. Abre siempre Pulso a través de `node server.mjs` y no con doble clic en el HTML.
+
 ## Etapa 2 · Piloto colaborativo
 
 Antes del piloto, validar con tareas reales en un teléfono que crear, encontrar, mover y completar tareas sea cómodo, y que los datos persistan tras cerrar y volver a abrir la aplicación.
