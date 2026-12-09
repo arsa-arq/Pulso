@@ -12,7 +12,7 @@ Crea un tablero por proyecto y usa **Nueva tarea** para registrar pendientes. Ab
 
 Para mover una tarea, toma la tarjeta por el asa **⠿** y suéltala en la columna de destino. En móvil, suéltala sobre el botón del estado encima de la lista.
 
-En una tarea guardada, **Enviar estado por correo** abre tu programa de correo con un mensaje para el responsable: estado, vencimiento (y si está vencida), bloqueo, sprint, prioridad y demás datos guardados. Tú revisas y envías el correo. El responsable debe tener correo en **Configurar tablero › Responsables**.
+En una tarea guardada, **Enviar estado por Gmail** abre Gmail en una pestaña nueva, con la cuenta que tengas iniciada en el navegador, y un mensaje ya escrito para el responsable: estado, vencimiento (y si está vencida), bloqueo, sprint, prioridad y demás datos guardados. Tú revisas y envías el correo. El responsable debe tener correo en **Configurar tablero › Responsables**.
 
 Abre **Configurar tablero** para renombrarlo y añadir, renombrar o eliminar estados. Cada tablero conserva al menos un estado. Si eliminas un estado con tareas, elige a cuál moverlas y guarda los cambios. Marca **Cuenta como tarea hecha** en los estados que deben sumar al indicador de progreso.
 

@@ -514,13 +514,13 @@ function updateStatusEmail() {
   const ready = Boolean(email.to);
   link.toggleAttribute("aria-disabled", !ready);
   if (ready) {
-    const query = `subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`;
-    link.href = `mailto:${encodeURIComponent(email.to).replace("%40", "@")}?${query}`;
+    const query = new URLSearchParams({ view: "cm", fs: "1", to: email.to, su: email.subject, body: email.body });
+    link.href = `https://mail.google.com/mail/?${query}`;
   } else {
     link.removeAttribute("href");
   }
   hint.textContent = ready
-    ? `Abre tu programa de correo con un mensaje para ${email.to} con los datos guardados de la tarea.`
+    ? `Abre Gmail en una pestaña nueva con un mensaje para ${email.to} con los datos guardados de la tarea. Revísalo y pulsa Enviar.`
     : !task.owner
       ? "Asigna y guarda un responsable para enviarle el estado por correo."
       : `Añade el correo de ${task.owner} en Configurar tablero › Responsables.`;
