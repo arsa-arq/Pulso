@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#181b2c">
+  <title>Pulso · Gestión de tareas</title>
+  <link id="app-favicon" rel="icon">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-bar">
+    <div class="top-inner">
+      <span class="brand"><img id="app-mark" class="brand-mark" alt="" width="29" height="29">Pulso</span>
+      <div class="top-workspace">
+        <label class="board-picker">Tablero <select id="boards"></select></label>
+        <button id="new-task" class="primary" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nueva tarea</button>
+      </div>
+      <span class="local">Guardado en este navegador</span>
+      <div class="top-actions" role="group" aria-label="Acciones del tablero">
+        <button id="new-board" class="quiet" type="button" aria-label="Nuevo tablero" title="Nuevo tablero"><span class="icon icon-board" aria-hidden="true"><span class="board-icon-plus">+</span></span></button>
+        <button id="configure-board" class="quiet" type="button" aria-label="Configurar tablero" title="Configurar tablero"><span class="icon icon-settings" aria-hidden="true">⚙︎</span></button>
+      </div>
+    </div>
+    </div>
+    <div class="insights">
+    <details class="summary">
+      <summary><span class="icon icon-chart" aria-hidden="true"></span>Estadísticas de los tableros</summary>
+      <table aria-label="Resumen de tableros">
+        <thead><tr><th scope="col">Tablero</th><th scope="col">Programadas</th><th scope="col">Terminadas</th></tr></thead>
+        <tbody id="board-summary"></tbody>
+      </table>
+    </details>
+    </div>
+  </header>
+  <main>
+    <div id="status" role="status"></div>
+    <div id="move-status" class="visually-hidden" role="status"></div>
+    <section class="hero" aria-labelledby="board-title">
+      <h1 id="board-title" tabindex="-1"></h1>
+      <div class="board-tools">
+        <a id="open-dashboard" class="board-link" href="#dashboard"><span class="icon icon-chart" aria-hidden="true"></span>Dashboard</a>
+        <button id="toggle-board" class="quiet" type="button" aria-expanded="true" aria-controls="board-content"><span class="board-chevron" aria-hidden="true"></span><span id="toggle-board-label">Ocultar tablero</span></button>
+      </div>
+    </section>
+    <div id="board-content">
+      <section class="sprint-brief" aria-label="Avance y atención del tablero">
+        <div class="sprint-brief-progress">
+          <div class="sprint-brief-line">
+            <strong id="brief-sprint"></strong>
+            <span id="brief-count"></span>
+            <span id="brief-goal" hidden></span>
+          </div>
+          <progress id="progress" aria-label="Tareas terminadas"></progress>
+        </div>
+        <div class="attention-brief">
+          <span id="brief-alert"></span>
+          <div id="board-attention"></div>
+        </div>
+      </section>
+      <div class="toolbar">
+        <h2>Tareas</h2>
+        <label class="search"><span class="icon icon-search" aria-hidden="true"></span><input type="search" id="search" aria-label="Buscar tareas" placeholder="Buscar tareas"></label>
+      </div>
+      <nav id="stages" aria-label="Estado de las tareas"></nav>
+      <div id="columns"></div>
+    </div>
+    <details id="dashboard" class="summary dashboard">
+      <summary id="dashboard-heading"><span class="icon icon-board" aria-hidden="true"></span>Dashboard del tablero activo</summary>
+      <a id="back-to-board" class="kanban-link" href="#board-title">Ir al tablero de tareas</a>
+      <form id="dashboard-form">
+        <label>Sprint<select id="sprint-picker"></select></label>
+        <button type="button" class="quiet" id="new-sprint"><span class="icon icon-plus" aria-hidden="true"></span>Nuevo sprint</button>
+        <details id="sprint-editor">
+          <summary>Datos del sprint</summary>
+          <div class="sprint-fields">
+            <label>Nombre del sprint<input name="name" maxlength="60" required></label>
+            <label>Desde<input name="start" type="date" required></label>
+            <label>Hasta<input name="end" type="date" required></label>
+            <label>Meta de tareas<input name="goal" type="number" min="1" max="999999" step="1" placeholder="Opcional"></label>
+            <button class="primary"><span class="icon" aria-hidden="true">✓</span>Guardar sprint</button>
+          </div>
+        </details>
+      </form>
+      <nav id="report-views" aria-label="Vistas del dashboard">
+        <button type="button" data-view="kanban" aria-pressed="true"><span class="icon icon-board" aria-hidden="true"></span>Scrum / Kanban</button>
+        <button type="button" data-view="burndown" aria-pressed="false"><span class="icon icon-trend icon-down" aria-hidden="true"></span>Burndown</button>
+        <button type="button" data-view="burnup" aria-pressed="false"><span class="icon icon-trend" aria-hidden="true"></span>Burnup</button>
+        <button type="button" data-view="cfd" aria-pressed="false"><span class="icon icon-chart" aria-hidden="true"></span>Flujo acumulado (CFD)</button>
+        <button type="button" data-view="roadmap" aria-pressed="false"><span class="icon icon-roadmap" aria-hidden="true"></span>Roadmap</button>
+        <button type="button" data-view="gantt" aria-pressed="false"><span class="icon icon-roadmap" aria-hidden="true"></span>Gantt</button>
+      </nav>
+      <div id="report-content"></div>
+      <div id="dashboard-overview">
+      <dl id="dashboard-metrics" aria-label="Resultados del periodo"></dl>
+      <details class="delay-details">
+        <summary><span class="icon" aria-hidden="true">!</span>Atrasos actuales por estado</summary>
+        <table aria-label="Atrasos actuales por estado">
+          <thead><tr><th scope="col">Estado</th><th scope="col">Activas</th><th scope="col">Vencidas</th><th scope="col">Tiempo medio</th></tr></thead>
+          <tbody id="dashboard-delays"></tbody>
+        </table>
+      </details>
+      <p id="dashboard-note"></p>
+      </div>
+      <p id="dashboard-error" role="alert"></p>
+    </details>
+    <button id="export" class="quiet backup"><span class="icon" aria-hidden="true">↓</span>Descargar copia de los tableros</button>
+  </main>
+  <dialog id="task-dialog" aria-labelledby="task-heading">
+    <form id="task-form">
+      <header class="dialog-heading"><h2 id="task-heading"></h2><button type="button" class="quiet close" aria-label="Cerrar">×</button></header>
+      <label>Título<input name="title" maxlength="120" required autofocus></label>
+      <label>Descripción<textarea name="description" rows="4" maxlength="3000"></textarea></label>
+      <div class="fields">
+        <label>Estado<select name="stage" id="task-stage"></select></label>
+        <label>Inicio previsto<input type="date" name="startDate"></label>
+        <label>Vencimiento<input type="date" name="due"></label>
+      </div>
+      <div class="fields">
+        <label>Responsable<select name="owner" aria-describedby="task-owner-profile"></select><small id="task-owner-profile"></small></label>
+        <label>Bloqueo<input name="blocked" maxlength="120" placeholder="Motivo, si aplica"></label>
+        <label>Sprint<select name="sprintId"></select></label>
+        <label>Puntos de historia<input name="points" type="number" min="0" max="99999" step="0.5"></label>
+      </div>
+      <label>Épica o entrega<input name="epic" maxlength="80"></label>
+      <label>Prioridad<select name="priority"><option value="">Sin prioridad</option><option value="Alta">Alta</option><option value="Media">Media</option><option value="Baja">Baja</option></select></label>
+      <footer class="dialog-actions"><button id="delete-task" type="button" class="danger">Eliminar</button><button class="primary">Guardar tarea</button></footer>
+    </form>
+  </dialog>
+  <dialog id="board-dialog" aria-labelledby="board-heading">
+    <form id="board-form">
+      <header class="dialog-heading"><h2 id="board-heading"></h2><button type="button" class="quiet close" aria-label="Cerrar">×</button></header>
+      <details id="general-settings" class="board-settings" open>
+      <summary>General</summary>
+      <label>Nombre<input name="name" maxlength="60" required autofocus></label>
+      <div id="font-settings" hidden>
+        <label>Tipo de letra<select name="font"><option value="Consolas">Consolas</option></select></label>
+        <button type="button" id="load-fonts" class="quiet">Cargar fuentes del sistema</button>
+        <p id="font-status" role="status"></p>
+      </div>
+      <label id="icon-settings" hidden>Icono de Pulso
+        <select name="appIcon">
+          <option value="wave">Onda sonora</option>
+          <option value="note">Nota musical</option>
+          <option value="equalizer">Ecualizador</option>
+        </select>
+        <img id="icon-preview" class="brand-mark" alt="" width="29" height="29">
+      </label>
+      </details>
+      <details id="stage-settings" class="board-settings" hidden>
+        <summary>Estados de las tareas</summary>
+        <div id="stage-editors"></div>
+        <button id="add-stage" type="button" class="quiet">＋ Añadir estado</button>
+      </details>
+      <details id="owner-settings" class="board-settings" hidden>
+        <summary>Responsables</summary>
+        <div id="owner-editors"></div>
+        <button id="add-owner" type="button" class="quiet">＋ Añadir responsable</button>
+      </details>
+      <p id="board-error" role="alert"></p>
+      <footer class="dialog-actions"><button class="primary">Guardar tablero</button></footer>
+    </form>
+  </dialog>
+</body>
+</html>
