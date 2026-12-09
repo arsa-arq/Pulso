@@ -6,7 +6,9 @@ Aplicación web de gestión de tareas en español. El tablero muestra tres colum
 
 Al abrir Pulso, el tablero muestra primero las tareas. La franja de avance indica las terminadas del sprint seleccionado y destaca una tarea bloqueada o vencida con su responsable. Desde el botón **Dashboard** se accede a los gráficos y a la configuración del sprint.
 
-Desde esta carpeta, ejecuta `node server.mjs` con Node.js instalado y abre [Pulso](http://127.0.0.1:4317/). Usa siempre esa dirección para acceder a los mismos datos del navegador. Para detener el servidor, pulsa Ctrl+C.
+La forma más sencilla de abrirla es hacer doble clic en **Abrir Pulso en Chrome.bat**. Ese archivo inicia el servidor si no está en marcha y abre Pulso en Google Chrome. Si Chrome no está instalado, usa el navegador predeterminado. Los datos se guardan por navegador: si venías usando otro, descarga allí una copia de los tableros e impórtala en Chrome.
+
+También puedes ejecutar `node server.mjs` desde esta carpeta con Node.js instalado y abrir [Pulso](http://127.0.0.1:4317/). Usa siempre esa dirección para acceder a los mismos datos del navegador. Para detener el servidor, pulsa Ctrl+C.
 
 Crea un tablero por proyecto y usa **Nueva tarea** para registrar pendientes. Abre una tarjeta para cambiar su estado, ajustar la prioridad o la fecha de vencimiento, y eliminarla si hace falta. La búsqueda abarca todos los estados del tablero actual.
 
