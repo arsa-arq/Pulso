@@ -1,12 +1,657 @@
+// Archivo generado por build.mjs a partir de src/. No lo edites a mano: ejecuta npm run build.
+"use strict";
+(() => {
+// ---- src/dom.js ----
+// Utilidades mínimas para crear elementos del DOM.
+
+const get = (id) => document.getElementById(id);
+
+function element(tag, className, content) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (content !== undefined) node.textContent = content;
+  return node;
+}
+
+function button(className, label, action) {
+  const node = element("button", className, label);
+  node.type = "button";
+  node.addEventListener("click", action);
+  return node;
+}
+
+// ---- src/model.js ----
+// Modelo de datos de Pulso: funciones puras, sin acceso al DOM ni al almacenamiento.
+
+const defaultStages = [
+  { id: "todo", name: "Por hacer" },
+  { id: "doing", name: "En curso" },
+  { id: "done", name: "Hechas", complete: true }
+];
+
+const boardStages = (board) => board.stages ?? defaultStages;
+
+const storageKey = "pulso.workspace.v1";
+
+const dateFormat = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", year: "numeric" });
+
+const durationNumber = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 });
+
+const hour = 3600000;
+
+function prepareSprints(data) {
+  let changed = false;
+  for (const board of data.boards) {
+    if (!board.period || board.sprints) continue;
+    const sprint = { ...board.period, id: crypto.randomUUID(), name: "Sprint inicial" };
+    board.sprints = [sprint];
+    board.activeSprintId = sprint.id;
+    changed = true;
+  }
+  return changed;
+}
+
+function recordSprintWork(data, now) {
+  let changed = false;
+  for (const board of data.boards) {
+    const history = board.sprintWork ?? {};
+    const assigned = new Set();
+    const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+    for (const task of board.tasks) {
+      if (!task.sprintId) continue;
+      assigned.add(task.id);
+      const stage = stages.get(task.stage);
+      const events = history[task.id] ??= [];
+      const previous = events.at(-1);
+      const snapshot = { sprint: task.sprintId, stage: task.stage, name: stage.name, done: Boolean(stage.complete), points: Number(task.points) || 0 };
+      if (previous && Object.keys(snapshot).every((key) => previous[key] === snapshot[key])) continue;
+      events.push({ at: now, ...snapshot });
+      changed = true;
+    }
+    for (const [id, events] of Object.entries(history)) {
+      if (assigned.has(id) || !events.at(-1)?.sprint) continue;
+      events.push({ at: now, sprint: "" });
+      changed = true;
+    }
+    if (Object.keys(history).length) board.sprintWork = history;
+  }
+  return changed;
+}
+
+function observeHistory(data, at) {
+  let changed = false;
+  for (const board of data.boards) {
+    for (const task of board.tasks) {
+      if (task.history) continue;
+      const stage = boardStages(board).find((item) => item.id === task.stage);
+      task.history = [{ at, stage: task.stage, name: stage?.name, kind: "observed" }];
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function recordStage(task, stageId, stages, history) {
+  const destination = stages.find((stage) => stage.id === stageId);
+  const source = stages.find((stage) => stage.id === history?.at(-1)?.stage);
+  const entry = { at: new Date().toISOString(), stage: stageId, name: destination?.name, kind: history ? "moved" : "created" };
+  task.history = history ?? [];
+  if (history?.at(-1)?.stage !== stageId) {
+    if (destination?.complete && !source?.complete) entry.finished = true;
+    task.history.push(entry);
+  }
+  task.stage = stageId;
+}
+
+function initialWorkspace() {
+  const board = { id: crypto.randomUUID(), name: "Mi primer tablero", tasks: [] };
+  return { version: 1, activeId: board.id, boards: [board] };
+}
+
+function validateWorkspace(data) {
+  if (!data || typeof data !== "object" || data.version !== 1 || !Array.isArray(data.boards) || !data.boards.length) {
+    throw new Error("El archivo no es una copia de Pulso.");
+  }
+  for (const board of data.boards) {
+    if (typeof board?.id !== "string" || typeof board.name !== "string" || !Array.isArray(board.tasks)) {
+      throw new Error("La copia tiene un tablero incompleto.");
+    }
+    for (const task of board.tasks) {
+      if (typeof task?.id !== "string" || typeof task.title !== "string" || typeof task.stage !== "string") {
+        throw new Error(`La copia tiene una tarea incompleta en «${board.name}».`);
+      }
+    }
+  }
+  if (!data.boards.some((board) => board.id === data.activeId)) data.activeId = data.boards[0].id;
+  return data;
+}
+
+function prepareWorkspace(data, now = new Date().toISOString()) {
+  const sprintsMigrated = prepareSprints(data);
+  const tasksObserved = observeHistory(data, now);
+  const scopeObserved = recordSprintWork(data, now);
+  return sprintsMigrated || tasksObserved || scopeObserved;
+}
+
+function normalize(value) {
+  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+}
+
+function taskNeedsAttention(task, stage, today) {
+  return !stage.complete && (Boolean(task.blocked) || Boolean(task.due && task.due < today));
+}
+
+function localDate(date) {
+  const parts = [date.getFullYear(), date.getMonth() + 1, date.getDate()];
+  return parts.map((part) => String(part).padStart(2, "0")).join("-");
+}
+
+function defaultPeriod() {
+  const end = new Date();
+  const start = new Date(end);
+  start.setDate(start.getDate() - 13);
+  return { start: localDate(start), end: localDate(end), goal: "" };
+}
+
+function formatDuration(hours) {
+  return hours >= 24 ? durationNumber.format(hours / 24) + " d" : durationNumber.format(hours) + " h";
+}
+
+const selectedSprint = (board) => board.sprints?.find((sprint) => sprint.id === board.activeSprintId);
+
+function sprintTimeline(board, sprint, now = Date.now()) {
+  const start = new Date(sprint.start + "T00:00:00");
+  const final = new Date(sprint.end + "T00:00:00");
+  const states = new Map(boardStages(board).map((stage) => [stage.id, stage.name]));
+  const changes = [];
+  for (const [id, events] of Object.entries(board.sprintWork ?? {})) {
+    if (!events.some((entry) => entry.sprint === sprint.id)) continue;
+    for (const entry of events) {
+      changes.push({ ...entry, id, time: Date.parse(entry.at) });
+      if (entry.sprint === sprint.id && !states.has(entry.stage)) states.set(entry.stage, entry.name);
+    }
+  }
+  changes.sort((left, right) => left.time - right.time);
+  const counts = new Map();
+  const current = new Map();
+  let scope = 0;
+  let done = 0;
+  let cursor = 0;
+  const days = [];
+  function advance(until) {
+    while (cursor < changes.length && changes[cursor].time < until) {
+      const entry = changes[cursor++];
+      const previous = current.get(entry.id);
+      if (previous) {
+        scope -= previous.points;
+        if (previous.done) done -= previous.points;
+        counts.set(previous.stage, counts.get(previous.stage) - 1);
+        current.delete(entry.id);
+      }
+      if (entry.sprint === sprint.id) {
+        current.set(entry.id, entry);
+        scope += entry.points;
+        if (entry.done) done += entry.points;
+        counts.set(entry.stage, (counts.get(entry.stage) ?? 0) + 1);
+      }
+    }
+  }
+  advance(start.getTime() + 1);
+  const openingRemaining = scope - done;
+  days.push({ label: "Inicio", scope: start.getTime() <= now ? scope : null, done, counts: new Map(counts) });
+  for (const date = new Date(start); date <= final; date.setDate(date.getDate() + 1)) {
+    const next = new Date(date);
+    next.setDate(next.getDate() + 1);
+    advance(Math.min(next.getTime(), now + 1));
+    days.push({
+      label: localDate(date).slice(5),
+      scope: date.getTime() <= now ? scope : null,
+      done,
+      counts: new Map(counts)
+    });
+  }
+  const initialRemaining = openingRemaining || (days[1].scope ?? 0) - days[1].done;
+  final.setDate(final.getDate() + 1);
+  const observed = changes.some((entry) => entry.sprint === sprint.id && entry.time <= now && entry.time < final.getTime());
+  return { states, days, initialRemaining, observed };
+}
+
+function ganttPeriods(first, last, scale) {
+  const cursor = new Date(first);
+  if (scale === "week") {
+    cursor.setUTCDate(cursor.getUTCDate() - (cursor.getUTCDay() + 6) % 7);
+  } else if (scale !== "day") {
+    const months = scale === "year" ? 12 : scale === "quarter" ? 3 : 1;
+    cursor.setUTCDate(1);
+    cursor.setUTCMonth(Math.floor(cursor.getUTCMonth() / months) * months);
+  }
+  const periods = [];
+  const monthLabel = new Intl.DateTimeFormat("es-CO", { month: "short", year: "numeric", timeZone: "UTC" });
+  const weekLabel = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  while (cursor.getTime() <= last) {
+    const start = cursor.getTime();
+    const month = cursor.getUTCMonth();
+    const year = cursor.getUTCFullYear();
+    let label;
+    if (scale === "day") {
+      label = String(cursor.getUTCDate()).padStart(2, "0");
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    } else if (scale === "week") {
+      label = weekLabel.format(cursor);
+      cursor.setUTCDate(cursor.getUTCDate() + 7);
+    } else {
+      label = scale === "year" ? String(year) : scale === "quarter" ? `T${Math.floor(month / 3) + 1} · ${year}` : monthLabel.format(cursor);
+      cursor.setUTCMonth(month + (scale === "year" ? 12 : scale === "quarter" ? 3 : 1));
+    }
+    periods.push({ start, end: cursor.getTime(), label });
+  }
+  return periods;
+}
+
+function periodMetrics(tasks, period) {
+  const start = new Date(period.start + "T00:00:00");
+  const end = new Date(period.end + "T00:00:00");
+  end.setDate(end.getDate() + 1);
+  const inPeriod = (entry) => {
+    const at = Date.parse(entry.at);
+    return at >= start.getTime() && at < end.getTime();
+  };
+  const created = tasks.filter((task) => task.history.some((entry) => entry.kind === "created" && inPeriod(entry))).length;
+  const finished = tasks.filter((task) => task.history.some((entry) => entry.finished && inPeriod(entry))).length;
+  const cycles = tasks.flatMap((task) => {
+    const origin = task.history[0];
+    const finish = task.history.find((entry) => entry.finished);
+    return origin.kind === "created" && finish && inPeriod(finish) ? [(Date.parse(finish.at) - Date.parse(origin.at)) / hour] : [];
+  });
+  const averageCycle = cycles.length ? cycles.reduce((sum, value) => sum + value, 0) / cycles.length : null;
+  return { created, finished, averageCycle };
+}
+
+function stageDelays(board, today, now = Date.now()) {
+  return boardStages(board).filter((stage) => !stage.complete).map((stage) => {
+    const active = board.tasks.filter((task) => task.stage === stage.id);
+    const overdue = active.filter((task) => task.due && task.due < today).length;
+    const hours = active.reduce((total, task) => total + Math.max(0, now - Date.parse(task.history.at(-1).at)) / hour, 0);
+    return { stage, active: active.length, overdue, averageHours: active.length ? hours / active.length : null };
+  });
+}
+
+// ---- src/storage.js ----
+// Almacenamiento: IndexedDB con respaldo en localStorage.
+
+const sizeFormat = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 });
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return sizeFormat.format(bytes / 1024) + " KB";
+  return sizeFormat.format(bytes / 1024 / 1024) + " MB";
+}
+
+function openIndexedDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("pulso", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("workspace");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error("IndexedDB bloqueada"));
+  });
+}
+
+async function openStorage() {
+  try {
+    const database = await openIndexedDb();
+    const run = (mode, action) => new Promise((resolve, reject) => {
+      const transaction = database.transaction("workspace", mode);
+      const request = action(transaction.objectStore("workspace"));
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error ?? new Error("Escritura cancelada"));
+    });
+    return {
+      kind: "indexeddb",
+      load: async () => (await run("readonly", (store) => store.get("current"))) ?? null,
+      save: (text) => run("readwrite", (store) => store.put(text, "current"))
+    };
+  } catch {
+    return {
+      kind: "localstorage",
+      load: async () => localStorage.getItem(storageKey),
+      save: async (text) => localStorage.setItem(storageKey, text)
+    };
+  }
+}
+
+// ---- src/charts.js ----
+// Vistas del dashboard: burndown, burnup, CFD, roadmap y Gantt.
+
+const chartColors = ["#6346ca", "#087c71", "#b05b14", "#216bbb", "#bd4576", "#617d22", "#7052a0"];
+
+function renderSprintChart(board, sprint, view) {
+  const panel = get("report-content");
+  if (!sprint) {
+    panel.append(element("p", "chart-note", "Crea o selecciona un sprint para ver el gráfico."));
+    return;
+  }
+  const { states, days, initialRemaining, observed } = sprintTimeline(board, sprint);
+  if (!observed) {
+    panel.append(element("p", "chart-note", "El sprint aún no tiene trabajo registrado para este periodo. Asigna tareas al sprint desde sus tarjetas."));
+    return;
+  }
+  const actual = (fn) => days.map((day) => day.scope === null ? null : fn(day));
+  let series;
+  let note;
+  if (view === "burndown") {
+    series = [
+      { name: "Trabajo restante", values: actual((day) => day.scope - day.done) },
+      { name: "Guía ideal", values: days.map((_, index) => initialRemaining * (1 - index / (days.length - 1))) }
+    ];
+    note = "Puntos de historia. La guía parte del trabajo pendiente al inicio, o al cierre del primer día si se incorporó ese día.";
+  } else if (view === "burnup") {
+    series = [
+      { name: "Alcance comprometido", values: actual((day) => day.scope) },
+      { name: "Trabajo completado", values: actual((day) => day.done) }
+    ];
+    note = "Puntos de historia. Agregar, retirar o reestimar tareas cambia el alcance desde ese día.";
+  } else {
+    series = Array.from(states, ([id, name]) => ({ name, values: actual((day) => day.counts.get(id) ?? 0) }));
+    note = "Tareas por estado al cierre de cada día. La banda que se ensancha muestra acumulación en ese estado.";
+  }
+  if (view !== "cfd") {
+    note += " Las tareas sin estimación aportan 0 puntos.";
+  }
+  panel.append(element("p", "chart-note", note));
+  drawChart(panel, days, series, view === "cfd", view === "burndown");
+}
+
+function drawChart(panel, days, series, stacked, dashedGuide) {
+  const canvas = element("canvas", "sprint-chart");
+  canvas.width = 860;
+  canvas.height = 300;
+  canvas.setAttribute("aria-hidden", "true");
+  const context = canvas.getContext("2d");
+  const left = 58, right = 832, top = 20, bottom = 250;
+  const maxValue = days.reduce((max, _, index) => {
+    const values = series.map((item) => item.values[index] ?? 0);
+    return Math.max(max, stacked ? values.reduce((sum, value) => sum + value, 0) : Math.max(...values));
+  }, 1);
+  const step = Math.max(1, Math.ceil(maxValue / 4));
+  const x = (index) => left + index * (right - left) / (days.length - 1);
+  const y = (value) => bottom - value / (step * 4) * (bottom - top);
+  context.font = "18px " + getComputedStyle(document.documentElement).fontFamily;
+  context.fillStyle = "#515b70";
+  for (let tick = 0; tick <= 4; tick++) {
+    const level = tick * step;
+    context.fillText(String(level), 5, y(level) + 6);
+    context.fillStyle = "#dfe4ee";
+    context.fillRect(left, y(level), right - left, 1);
+    context.fillStyle = "#515b70";
+  }
+  const labelStep = Math.ceil((days.length - 1) / 5);
+  context.textAlign = "center";
+  for (const [index, day] of days.entries()) {
+    if (index !== 0 && index !== days.length - 1 && (index % labelStep || days.length - 1 - index < labelStep / 2)) continue;
+    context.fillText(day.label, x(index), 280);
+  }
+  const legend = element("ul", "chart-legend");
+  const base = days.map(() => 0);
+  for (const [position, item] of series.entries()) {
+    const color = chartColors[position % chartColors.length];
+    const points = item.values.flatMap((value, index) => value === null ? [] : [{ value, index }]);
+    context.beginPath();
+    points.forEach(({ value, index }, point) => {
+      context[point ? "lineTo" : "moveTo"](x(index), y(base[index] + value));
+    });
+    if (stacked) {
+      for (const { index } of [...points].reverse()) context.lineTo(x(index), y(base[index]));
+      context.closePath();
+      context.fillStyle = color;
+      context.fill();
+      for (const { index, value } of points) base[index] += value;
+    } else {
+      context.strokeStyle = color;
+      context.lineWidth = 4;
+      context.setLineDash(dashedGuide && position === 1 ? [10, 8] : []);
+      context.stroke();
+    }
+    const label = element("li", "", item.name);
+    const swatch = element("span", "chart-swatch");
+    swatch.style.backgroundColor = color;
+    label.prepend(swatch);
+    legend.append(label);
+  }
+  const data = element("details", "chart-data");
+  const table = element("table");
+  table.setAttribute("aria-label", "Datos diarios del gráfico");
+  const header = element("tr");
+  for (const label of ["Día", ...series.map((item) => item.name)]) {
+    const cell = element("th", "", label);
+    cell.scope = "col";
+    header.append(cell);
+  }
+  const head = element("thead");
+  head.append(header);
+  const body = element("tbody");
+  body.append(...days.map((day, index) => {
+    const row = element("tr");
+    const label = element("th", "", day.label);
+    label.scope = "row";
+    row.append(label, ...series.map((item) => element("td", "", item.values[index] == null ? "—" : durationNumber.format(item.values[index]))));
+    return row;
+  }));
+  table.append(head, body);
+  data.append(element("summary", "", "Ver datos diarios"), table);
+  const viewport = element("div", "chart-viewport");
+  viewport.tabIndex = 0;
+  viewport.setAttribute("role", "region");
+  viewport.setAttribute("aria-label", "Gráfico del sprint. Datos disponibles en la tabla diaria.");
+  viewport.append(canvas);
+  panel.append(viewport, legend, data);
+}
+
+function renderRoadmap(board) {
+  const panel = get("report-content");
+  const sprints = [...(board.sprints ?? [])].sort((left, right) => left.start.localeCompare(right.start));
+  if (!sprints.length) {
+    panel.append(element("p", "chart-note", "Crea un sprint para organizar la hoja de ruta."));
+    return;
+  }
+  const timeline = element("ol", "roadmap");
+  const complete = new Set(boardStages(board).filter((stage) => stage.complete).map((stage) => stage.id));
+  for (const sprint of sprints) {
+    const item = element("li", "roadmap-sprint");
+    const epics = new Map();
+    for (const task of board.tasks) {
+      if (task.sprintId !== sprint.id || !task.epic) continue;
+      const epic = epics.get(task.epic) ?? { total: 0, done: 0 };
+      epic.total++;
+      if (complete.has(task.stage)) epic.done++;
+      epics.set(task.epic, epic);
+    }
+    item.append(element("h3", "", sprint.name), element("p", "", `${sprint.start} · ${sprint.end}`));
+    if (!epics.size) item.append(element("p", "", "Sin épicas o entregas asignadas."));
+    else {
+      const list = element("ul");
+      for (const [name, epic] of epics) list.append(element("li", "", `${name} · ${epic.done}/${epic.total} terminadas`));
+      item.append(list);
+    }
+    timeline.append(item);
+  }
+  panel.append(timeline);
+}
+
+const ganttScales = new Map([["week", "Semana"], ["month", "Mes"], ["quarter", "Trimestre"], ["year", "Año"]]);
+
+let ganttScale = "month";
+
+let ganttOptions = { boardId: "", owner: "", completed: true, today: true };
+
+function renderGantt(board, openTask) {
+  const panel = get("report-content");
+  if (ganttOptions.boardId !== board.id) {
+    ganttOptions = { boardId: board.id, owner: "", completed: true, today: true };
+  }
+  const toolbar = element("div", "gantt-tools");
+  const refresh = (id) => {
+    panel.replaceChildren();
+    renderGantt(board, openTask);
+    get(id).focus();
+  };
+  const fields = element("label", "gantt-scale", "Escala");
+  const picker = element("select");
+  picker.id = "gantt-scale";
+  picker.append(...Array.from(ganttScales, ([value, label]) => new Option(label, value, false, value === ganttScale)));
+  picker.addEventListener("change", () => {
+    ganttScale = picker.value;
+    refresh("gantt-scale");
+  });
+  fields.append(picker);
+  toolbar.append(fields);
+  if (!board.tasks.length) {
+    panel.append(toolbar, element("p", "chart-note", "El tablero aún no tiene tareas."));
+    return;
+  }
+  const day = 86400000;
+  const dateLabel = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const groups = new Map();
+  const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+  const owners = new Map(board.tasks.map((task) => [normalize(task.owner || ""), task.owner || "Sin responsable"]));
+  const ownerLabel = element("label", "gantt-scale", "Responsable");
+  const ownerPicker = element("select");
+  ownerPicker.id = "gantt-owner";
+  ownerPicker.append(new Option("Todos", ""), ...Array.from(owners, ([key, name]) => new Option(name, ":" + key)));
+  if (ganttOptions.owner && !owners.has(ganttOptions.owner.slice(1))) ganttOptions.owner = "";
+  ownerPicker.value = ganttOptions.owner;
+  ownerPicker.addEventListener("change", () => {
+    ganttOptions.owner = ownerPicker.value;
+    refresh(ownerPicker.id);
+  });
+  ownerLabel.append(ownerPicker);
+  toolbar.append(ownerLabel);
+  for (const [key, label] of [["completed", "Mostrar terminadas"], ["today", "Marcar hoy"]]) {
+    const field = element("label", "gantt-check", label);
+    const input = element("input");
+    input.type = "checkbox";
+    input.id = "gantt-" + key;
+    input.checked = ganttOptions[key];
+    input.addEventListener("change", () => {
+      ganttOptions[key] = input.checked;
+      refresh(input.id);
+    });
+    field.prepend(input);
+    toolbar.append(field);
+  }
+  panel.append(toolbar);
+  let first = Infinity;
+  let last = -Infinity;
+  for (const task of board.tasks) {
+    const key = normalize(task.owner || "");
+    if (ganttOptions.owner && ganttOptions.owner !== ":" + key) continue;
+    if (!ganttOptions.completed && stages.get(task.stage)?.complete) continue;
+    const group = groups.get(key) ?? { name: task.owner || "Sin responsable", tasks: [] };
+    const start = Date.parse(task.startDate || task.due);
+    const end = Date.parse(task.due || task.startDate);
+    const dated = Number.isFinite(start) && Number.isFinite(end);
+    if (dated) {
+      first = Math.min(first, start);
+      last = Math.max(last, end);
+    }
+    group.tasks.push({ task, start, end, dated });
+    groups.set(key, group);
+  }
+  if (!groups.size) {
+    panel.append(element("p", "chart-note", "No hay actividades que coincidan con la vista actual."));
+    return;
+  }
+  panel.append(element("p", "gantt-range", Number.isFinite(first)
+    ? `Fechas de las actividades · ${dateLabel.format(first)} — ${dateLabel.format(last)}`
+    : "Las actividades de esta vista aún no tienen fechas."));
+  const viewport = element("div", "gantt-viewport");
+  viewport.tabIndex = 0;
+  viewport.setAttribute("role", "region");
+  viewport.setAttribute("aria-label", "Diagrama de Gantt por responsable");
+  const grid = element("div", "gantt-grid");
+  const periods = Number.isFinite(first) ? ganttPeriods(first, last, ganttScale) : [];
+  let total = 0;
+  if (periods.length) {
+    first = periods[0].start;
+    const until = periods.at(-1).end;
+    total = (until - first) / day;
+    const detailScale = { week: "day", month: "week", quarter: "month", year: "quarter" }[ganttScale];
+    const detailPeriods = ganttPeriods(first, until - day, detailScale).map((period) => ({
+      ...period, start: Math.max(first, period.start), end: Math.min(until, period.end)
+    }));
+    grid.style.minWidth = `max(38rem, ${11 + detailPeriods.length * (detailScale === "day" ? 2.1 : 7.5)}rem)`;
+    const axis = element("div", "gantt-row gantt-axis");
+    const ruler = element("div", "gantt-ruler");
+    for (const tier of [periods, detailPeriods]) {
+      const ticks = element("div", "gantt-ticks");
+      for (const period of tier) {
+        const label = tier === detailPeriods && detailScale === "week"
+          ? dateLabel.format(period.start).replace(/ de \d{4}$/, "") : period.label;
+        const tick = element("span", "", label);
+        tick.title = `${dateLabel.format(period.start)} — ${dateLabel.format(period.end - day)}`;
+        tick.style.flexBasis = `${(period.end - period.start) / day / total * 100}%`;
+        ticks.append(tick);
+      }
+      ruler.append(ticks);
+    }
+    const today = Date.parse(localDate(new Date()));
+    if (ganttOptions.today && today >= first && today < periods.at(-1).end) {
+      grid.style.setProperty("--gantt-today", `${(today - first) / day / total * 100}%`);
+      grid.classList.add("has-today");
+      const marker = element("span", "gantt-today", "Hoy");
+      ruler.append(marker);
+    }
+    const stops = detailPeriods.slice(1).flatMap((period) => {
+      const offset = (period.start - first) / day / total * 100;
+      return [`transparent ${offset}%`, `var(--line) ${offset}%`, `var(--line) calc(${offset}% + 1px)`, `transparent calc(${offset}% + 1px)`];
+    });
+    if (stops.length) grid.style.setProperty("--gantt-guides", `linear-gradient(to right, transparent, ${stops.join(",")}, transparent)`);
+    axis.append(element("strong", "gantt-fixed", "Actividad y fechas"), ruler);
+    grid.append(axis);
+  }
+  for (const [key, group] of groups) {
+    const profile = board.owners?.find((owner) => normalize(owner.name) === key);
+    const section = element("details", "gantt-group");
+    section.open = true;
+    section.style.setProperty("--gantt-color", profile?.color ?? "#5642c5");
+    const heading = element("summary");
+    heading.append(element("strong", "", `${group.name} · ${group.tasks.length}`));
+    section.append(heading);
+    group.tasks.sort((a, b) => (a.dated ? a.start : Infinity) - (b.dated ? b.start : Infinity));
+    for (const { task, start, end, dated } of group.tasks) {
+      const state = stages.get(task.stage);
+      const row = element("div", "gantt-row");
+      row.classList.toggle("gantt-complete", Boolean(state?.complete));
+      const overdue = !state?.complete && task.due && task.due < localDate(new Date());
+      row.classList.toggle("gantt-overdue", Boolean(overdue));
+      const activity = button("gantt-task gantt-fixed", task.title, () => openTask(task.stage, task));
+      if (state) activity.append(element("small", "", overdue ? `${state.name} · Vencida` : state.name));
+      const track = element("div", "gantt-track");
+      if (dated) {
+        const dates = start === end ? dateLabel.format(start) : `${dateLabel.format(start)} – ${dateLabel.format(end)}`;
+        activity.append(element("small", "", `Inicio · ${task.startDate ? dateLabel.format(Date.parse(task.startDate)) : "—"}`));
+        activity.append(element("small", "", `Fin · ${task.due ? dateLabel.format(Date.parse(task.due)) : "—"}`));
+        const bar = element("span", "gantt-bar");
+        bar.title = dates;
+        bar.style.insetInlineStart = `${(start - first) / day / total * 100}%`;
+        bar.style.width = `${((end - start) / day + 1) / total * 100}%`;
+        bar.setAttribute("aria-hidden", "true");
+        track.append(bar);
+      } else {
+        track.append(element("small", "", "Sin fechas"));
+      }
+      row.append(activity, track);
+      section.append(row);
+    }
+    grid.append(section);
+  }
+  viewport.append(grid);
+  panel.append(viewport);
+}
+
+// ---- src/app.js ----
 // Interfaz principal de Pulso: estado de la sesión, tablero, diálogos y eventos.
-import { get, element, button } from "./dom.js";
-import {
-  boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, observeHistory,
-  periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
-  stageDelays, storageKey, taskNeedsAttention, validateWorkspace, dateFormat
-} from "./model.js";
-import { formatBytes, openStorage } from "./storage.js";
-import { renderGantt, renderRoadmap, renderSprintChart } from "./charts.js";
 const taskDialog = get("task-dialog");
 const taskForm = get("task-form");
 const boardDialog = get("board-dialog");
@@ -956,7 +1601,10 @@ get("install").addEventListener("click", async () => {
   installPrompt = null;
   get("install").hidden = true;
 });
-if ("serviceWorker" in navigator && window.isSecureContext) {
-  navigator.serviceWorker.register("sw.js").catch(() => {});
-}
+// Etapa local: sin service worker. Se elimina cualquiera que haya quedado registrado de una prueba anterior.
+navigator.serviceWorker?.getRegistrations?.().then((registrations) => {
+  for (const registration of registrations) registration.unregister();
+}).catch(() => {});
+if (window.caches) caches.keys().then((keys) => keys.filter((key) => key.startsWith("pulso-")).forEach((key) => caches.delete(key))).catch(() => {});
 start();
+})();

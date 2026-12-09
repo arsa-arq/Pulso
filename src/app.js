@@ -1,0 +1,964 @@
+// Interfaz principal de Pulso: estado de la sesión, tablero, diálogos y eventos.
+import { get, element, button } from "./dom.js";
+import {
+  boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, observeHistory,
+  periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
+  stageDelays, storageKey, taskNeedsAttention, validateWorkspace, dateFormat
+} from "./model.js";
+import { formatBytes, openStorage } from "./storage.js";
+import { renderGantt, renderRoadmap, renderSprintChart } from "./charts.js";
+const taskDialog = get("task-dialog");
+const taskForm = get("task-form");
+const boardDialog = get("board-dialog");
+const boardForm = get("board-form");
+const dashboardForm = get("dashboard-form");
+const appIcons = new Map([
+  ["wave", "M5 16h1 M10 12v8 M16 7v18 M22 11v10 M26 16h1"],
+  ["note", "M15 23V9l9-2v13 M15 23c0 3-7 4-7 1s7-4 7-1 M24 20c0 3-7 4-7 1s7-4 7-1"],
+  ["equalizer", "M8 8v16 M16 8v16 M24 8v16 M5 13h6 M13 20h6 M21 11h6"]
+]);
+
+function appIconSource(name) {
+  const path = appIcons.get(name) ?? appIcons.get("wave");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#a698ff" d="M0 0h32v32H0z"/><path d="${path}" fill="none" stroke="#241c52" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  return "data:image/svg+xml," + encodeURIComponent(svg);
+}
+
+
+
+
+
+
+
+
+let workspace;
+let storage;
+let saveError = false;
+let persistenceRequested = false;
+const channel = "BroadcastChannel" in window ? new BroadcastChannel("pulso") : null;
+
+
+
+
+
+
+let saving = Promise.resolve();
+function persist(data) {
+  const text = JSON.stringify(data);
+  saving = saving.then(() => storage.save(text)).then(() => {
+    if (saveError) get("status").textContent = "";
+    saveError = false;
+    channel?.postMessage(text);
+    checkStorage(text.length);
+  }, () => {
+    saveError = true;
+    get("status").textContent = "No se pudo guardar el último cambio. Descarga una copia de los tableros y revisa el espacio del navegador.";
+  });
+  if (!persistenceRequested) {
+    persistenceRequested = true;
+    navigator.storage?.persist?.().catch(() => {});
+  }
+  return saving;
+}
+
+async function checkStorage(dataSize) {
+  const label = get("local");
+  let text = `Guardado en este navegador · ${formatBytes(dataSize)}`;
+  let warning = "";
+  if (storage.kind === "localstorage") {
+    if (dataSize * 2 > 4 * 1024 * 1024) warning = "Los datos se acercan al límite del navegador (unos 5 MB). Descarga una copia de los tableros.";
+  } else {
+    const estimate = await navigator.storage?.estimate?.().catch(() => null);
+    if (estimate?.quota && estimate.usage / estimate.quota > 0.8) {
+      warning = `El espacio del navegador para Pulso está al ${Math.round(estimate.usage / estimate.quota * 100)} %. Descarga una copia de los tableros.`;
+    }
+  }
+  label.textContent = text;
+  label.classList.toggle("local-warning", Boolean(warning));
+  label.title = warning;
+  if (warning && !saveError) get("status").textContent = warning;
+}
+
+async function start() {
+  const main = document.querySelector("main");
+  main.inert = true;
+  try {
+    storage = await openStorage();
+    let saved = await storage.load();
+    let migrated = false;
+    if (saved == null && storage.kind === "indexeddb") {
+      saved = localStorage.getItem(storageKey);
+      migrated = saved != null;
+    }
+    workspace = saved ? JSON.parse(saved) : initialWorkspace();
+    if (workspace.version !== 1 || !workspace.boards.some((board) => board.id === workspace.activeId)) {
+      throw new Error("Formato desconocido");
+    }
+    if (prepareWorkspace(workspace) || !saved || migrated) await storage.save(JSON.stringify(workspace));
+    main.inert = false;
+    checkStorage(JSON.stringify(workspace).length);
+  } catch {
+    workspace = initialWorkspace();
+    get("status").textContent = "Pulso no pudo abrir los datos guardados. Revisa los permisos del navegador y recarga la página, o importa una copia.";
+    get("export").hidden = true;
+    document.querySelector("header").after(get("status"));
+  }
+  render();
+}
+
+let activeStage = "todo";
+let editingTask;
+let renamingBoard;
+let stageDrafts = [];
+let removedStages = [];
+const currentBoard = () => workspace.boards.find((board) => board.id === workspace.activeId);
+
+function commit(update) {
+  let next;
+  try {
+    const now = new Date().toISOString();
+    next = structuredClone(workspace);
+    observeHistory(next, now);
+    prepareSprints(next);
+    update(next);
+    recordSprintWork(next, now);
+  } catch {
+    get("status").textContent = "No se guardó el cambio porque los datos cambiaron. Recarga la página e inténtalo de nuevo.";
+    return false;
+  }
+  workspace = next;
+  if (!saveError) get("status").textContent = "";
+  persist(workspace);
+  return true;
+}
+
+
+function moveTask(boardId, taskId, stageId) {
+  let moved;
+  let stage;
+  if (!commit((next) => {
+    const board = next.boards.find((item) => item.id === boardId);
+    moved = board?.tasks.find((item) => item.id === taskId);
+    stage = board && boardStages(board).find((item) => item.id === stageId);
+    if (!moved || !stage) throw new Error("La tarea o el estado ya no existe");
+    recordStage(moved, stage.id, boardStages(board), moved.history);
+  })) return;
+  activeStage = stage.id;
+  render();
+  get("move-status").textContent = `«${moved.title}» se movió a «${stage.name}».`;
+}
+
+function enableDrag(handle, tile, { title, stageId, boardId, onDrop, onTap }) {
+  let gesture;
+
+  function placeGhost(event) {
+    gesture.ghost.style.transform = `translate(${event.clientX + 12}px, ${event.clientY + 12}px)`;
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-drop-stage]");
+    gesture.target?.classList.remove("drop-target");
+    gesture.target = target?.dataset.dropStage !== stageId ? target : null;
+    gesture.target?.classList.add("drop-target");
+  }
+
+  function panStages() {
+    const event = gesture.position;
+    const strip = get("stages");
+    const bounds = strip.getBoundingClientRect();
+    if (event.clientY >= bounds.top && event.clientY <= bounds.bottom &&
+        event.clientX >= bounds.left && event.clientX <= bounds.right) {
+      const edge = 30;
+      if (event.clientX < bounds.left + edge) strip.scrollLeft -= 7;
+      else if (event.clientX > bounds.right - edge) strip.scrollLeft += 7;
+      placeGhost(event);
+    }
+    gesture.frame = requestAnimationFrame(panStages);
+  }
+
+  function finish(event, drop = false) {
+    if (gesture?.pointer !== event.pointerId) return;
+    if (drop && gesture.ghost) placeGhost(event);
+    const { ghost, target, frame } = gesture;
+    gesture = null;
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    target?.classList.remove("drop-target");
+    ghost?.remove();
+    tile.classList.remove("drag-source");
+    if (drop && !ghost) onTap?.();
+    if (drop && target && currentBoard().id === boardId) {
+      onDrop(target.dataset.dropStage);
+    }
+  }
+
+  handle.addEventListener("pointerdown", (event) => {
+    if (gesture || !event.isPrimary || event.button !== 0) return;
+    handle.setPointerCapture(event.pointerId);
+    gesture = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
+  });
+  handle.addEventListener("pointermove", (event) => {
+    if (gesture?.pointer !== event.pointerId) return;
+    gesture.position = event;
+    if (!gesture.ghost) {
+      if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 6) return;
+      gesture.ghost = element("div", "drag-ghost", title);
+      gesture.ghost.setAttribute("aria-hidden", "true");
+      document.body.append(gesture.ghost);
+      tile.classList.add("drag-source");
+      if (get("stages").clientWidth) gesture.frame = requestAnimationFrame(panStages);
+    }
+    placeGhost(event);
+  });
+  handle.addEventListener("pointerup", (event) => finish(event, true));
+  handle.addEventListener("pointercancel", finish);
+  handle.addEventListener("lostpointercapture", finish);
+}
+
+
+function card(task, stage, today) {
+  const tile = element("div", "task-tile");
+  tile.classList.toggle("needs-attention", taskNeedsAttention(task, stage, today));
+  const node = button("card", task.title, () => openTask(task.stage, task));
+  if (task.description) node.append(element("span", "card-description", task.description));
+  const meta = element("span", "meta");
+  const owner = element("span", "task-owner", task.owner || "Sin responsable");
+  const profile = currentBoard().owners?.find((item) => normalize(item.name) === normalize(task.owner || ""));
+  if (profile) {
+    const swatch = element("span", "owner-color");
+    swatch.style.backgroundColor = profile.color;
+    swatch.setAttribute("aria-hidden", "true");
+    owner.prepend(swatch);
+  }
+  meta.append(owner);
+  if (task.blocked) meta.append(element("span", "task-blocked", "Bloqueada · " + task.blocked));
+  if (task.points !== "" && task.points != null) meta.append(element("span", "", task.points + " pts"));
+  if (task.priority) {
+    const priority = element("span", "priority", task.priority);
+    priority.dataset.priority = task.priority;
+    meta.append(priority);
+  }
+  if (task.due) {
+    const due = new Date(task.due + "T00:00:00");
+    const late = !stage.complete && task.due < today;
+    const date = element("time", late ? "late" : "", (late ? "Vencida · " : "") + dateFormat.format(due));
+    date.dateTime = task.due;
+    meta.append(date);
+  }
+  if (meta.childElementCount) node.append(meta);
+  const handle = button("drag-handle", "⠿", (event) => {
+    if (event.detail === 0) openTask(task.stage, task);
+  });
+  handle.setAttribute("aria-label", `Mover tarea: ${task.title}`);
+  handle.title = "Arrastra al estado de destino o pulsa para editar";
+  tile.append(node, handle);
+  const boardId = currentBoard().id;
+  enableDrag(handle, tile, {
+    title: task.title, stageId: task.stage, boardId,
+    onDrop: (destination) => moveTask(boardId, task.id, destination),
+    onTap: () => openTask(task.stage, task)
+  });
+  return tile;
+}
+
+function renderSummary(activeBoard) {
+  const rows = workspace.boards.map((board) => {
+    const completedIds = new Set(boardStages(board).filter((stage) => stage.complete).map((stage) => stage.id));
+    const completed = board.tasks.filter((task) => completedIds.has(task.stage)).length;
+    const row = element("tr");
+    const name = element("th", "", board.name);
+    name.scope = "row";
+    if (board.id === activeBoard.id) name.setAttribute("aria-current", "true");
+    row.append(name, element("td", "", board.tasks.length), element("td", "", completed));
+    return row;
+  });
+  get("board-summary").replaceChildren(...rows);
+}
+
+
+
+
+let dashboardPeriodKey;
+let draftingSprintFor;
+let reportView = "kanban";
+
+function renderBoardBrief(board) {
+  const sprint = selectedSprint(board);
+  const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+  const tasks = sprint ? board.tasks.filter((task) => task.sprintId === sprint.id) : board.tasks;
+  const finished = tasks.filter((task) => stages.get(task.stage)?.complete).length;
+  const today = localDate(new Date());
+  const active = board.tasks.filter((task) => !stages.get(task.stage)?.complete);
+  const blocked = active.filter((task) => task.blocked);
+  const overdue = active.filter((task) => task.due && task.due < today)
+    .sort((left, right) => left.due.localeCompare(right.due));
+  const first = blocked[0] ?? overdue[0];
+
+  const sprintName = sprint?.name;
+  get("brief-sprint").textContent = sprintName && !/^sprint\b/i.test(sprintName) ? `Sprint · ${sprintName}` : sprintName || "Avance del tablero";
+  get("brief-count").textContent = `${finished}/${tasks.length} terminadas`;
+  const goal = get("brief-goal");
+  goal.hidden = !sprint?.goal;
+  goal.textContent = sprint?.goal ? `Meta ${sprint.goal}` : "";
+  const progress = get("progress");
+  progress.max = tasks.length || 1;
+  progress.value = finished;
+
+  const alerts = [];
+  if (blocked.length) alerts.push(blocked.length === 1 ? "1 bloqueada" : `${blocked.length} bloqueadas`);
+  if (overdue.length) alerts.push(overdue.length === 1 ? "1 vencida" : `${overdue.length} vencidas`);
+  const alert = get("brief-alert");
+  alert.classList.toggle("brief-alert-active", Boolean(first));
+  alert.textContent = alerts.length ? "En el tablero · " + alerts.join(" · ") : "Sin tareas bloqueadas ni vencidas";
+
+  const attention = get("board-attention");
+  attention.replaceChildren();
+  if (first) {
+    const action = button("attention-task", first.title, () => openTask(first.stage, first));
+    action.append(element("span", "", `${first.blocked ? "Bloqueada" : "Vencida"} · ${first.owner || "Sin responsable"}`));
+    attention.append(action);
+  }
+}
+
+
+
+
+
+
+
+
+
+function renderDashboard(board) {
+  renderBoardBrief(board);
+  const sprint = draftingSprintFor === board.id ? undefined : selectedSprint(board);
+  const period = sprint ?? { ...defaultPeriod(), name: "" };
+  get("sprint-picker").replaceChildren(new Option("Sin sprint seleccionado", ""), ...(board.sprints ?? [])
+    .map((item) => new Option(item.name, item.id, false, item.id === sprint?.id)));
+  const periodKey = JSON.stringify([board.id, period, draftingSprintFor]);
+  if (periodKey !== dashboardPeriodKey) {
+    for (const key of ["name", "start", "end", "goal"]) dashboardForm.elements[key].value = period[key];
+    dashboardPeriodKey = periodKey;
+    get("dashboard-error").textContent = "";
+  }
+  get("dashboard-overview").hidden = reportView !== "kanban";
+  get("report-content").replaceChildren();
+  if (reportView === "roadmap") renderRoadmap(board);
+  else if (reportView === "gantt") renderGantt(board, openTask);
+  else if (reportView !== "kanban") renderSprintChart(board, sprint, reportView);
+  const today = localDate(new Date());
+  const tasks = sprint ? board.tasks.filter((task) => task.sprintId === sprint.id) : board.tasks;
+  const { created, finished, averageCycle } = periodMetrics(tasks, period);
+  const metrics = [
+    ["Creadas en el periodo", created],
+    ["Terminadas en el periodo", finished],
+    ["Meta", period.goal ? `${finished} de ${period.goal} · ${finished >= period.goal ? "Cumplida" : "Pendiente"}` : "Sin definir"],
+    ["Tiempo medio hasta el primer cierre", averageCycle === null ? "—" : formatDuration(averageCycle)]
+  ];
+  get("dashboard-metrics").replaceChildren(...metrics.map(([label, value]) => {
+    const metric = element("div", "dashboard-metric");
+    metric.append(element("dt", "", label), element("dd", "", value));
+    return metric;
+  }));
+  const rows = stageDelays(board, today).map(({ stage, active, overdue, averageHours }) => {
+    const row = element("tr", overdue ? "dashboard-overdue" : "");
+    const name = element("th", "", stage.name);
+    name.scope = "row";
+    row.append(name, element("td", "", active), element("td", "", overdue), element("td", "", averageHours === null ? "—" : formatDuration(averageHours)));
+    return row;
+  });
+  if (!rows.length) {
+    const row = element("tr");
+    const cell = element("td", "dashboard-empty", "Todos los estados cuentan como terminados.");
+    cell.colSpan = 4;
+    row.append(cell);
+    rows.push(row);
+  }
+  get("dashboard-delays").replaceChildren(...rows);
+  const legacy = board.tasks.some((task) => task.history[0]?.kind === "observed");
+  get("dashboard-note").textContent = legacy ? "Para las tareas anteriores, el tiempo se mide desde que Pulso empezó a observarlas." : "";
+}
+
+function moveColumn(boardId, stageId, targetId) {
+  if (!commit((next) => {
+    const board = next.boards.find((item) => item.id === boardId);
+    const stages = [...boardStages(board)];
+    const index = stages.findIndex((stage) => stage.id === stageId);
+    const destination = stages.findIndex((stage) => stage.id === targetId);
+    if (index < 0 || destination < 0 || index === destination) return;
+    const [stage] = stages.splice(index, 1);
+    stages.splice(destination, 0, stage);
+    board.stages = stages;
+  })) return;
+  render();
+  const column = get("column-" + stageId);
+  column.querySelector(".column-move")?.focus({ preventScroll: true });
+  get("move-status").textContent = "Orden de columnas actualizado.";
+}
+
+function render(focusStage = false) {
+  const board = currentBoard();
+  const icon = appIconSource(workspace.appIcon);
+  get("app-mark").src = icon;
+  get("app-favicon").href = icon;
+  document.documentElement.style.setProperty("--board-font", CSS.escape(board.font || "Consolas") + ", Consolas, monospace");
+  const stages = boardStages(board);
+  if (!stages.some((stage) => stage.id === activeStage)) activeStage = stages[0].id;
+  const search = normalize(get("search").value.trim());
+  const today = localDate(new Date());
+  renderSummary(board);
+  renderDashboard(board);
+  get("boards").replaceChildren(...workspace.boards.map((item) => new Option(item.name, item.id, false, item.id === board.id)));
+  get("board-title").textContent = board.name;
+  get("stages").replaceChildren();
+  get("columns").replaceChildren();
+  for (const [position, stage] of stages.entries()) {
+    const tasks = board.tasks.filter((task) => task.stage === stage.id &&
+      normalize(task.title + " " + task.description).includes(search))
+      .sort((left, right) => Number(taskNeedsAttention(right, stage, today)) - Number(taskNeedsAttention(left, stage, today)));
+    const tab = button("", `${stage.name} · ${tasks.length}`, () => {
+      activeStage = stage.id;
+      render(true);
+    });
+    tab.setAttribute("aria-pressed", String(stage.id === activeStage));
+    tab.setAttribute("aria-controls", "column-" + stage.id);
+    tab.dataset.dropStage = stage.id;
+    get("stages").append(tab);
+    if (focusStage && stage.id === activeStage) tab.focus();
+
+    const column = element("section", stage.id === activeStage ? "column active" : "column");
+    column.id = "column-" + stage.id;
+    column.dataset.stage = stage.id;
+    column.dataset.dropStage = stage.id;
+    column.classList.toggle("complete", Boolean(stage.complete));
+    const heading = element("h3", "", stage.name);
+    heading.id = "heading-" + stage.id;
+    column.setAttribute("aria-labelledby", heading.id);
+    const header = element("header", "column-header");
+    const controls = element("div", "column-actions");
+    controls.append(element("span", "count", tasks.length));
+    if (stages.length > 1) {
+      const handle = button("column-move drag-handle", "⠿", () => {});
+      handle.title = "Arrastra la columna a otro estado o usa las flechas del teclado";
+      handle.setAttribute("aria-label", `Reordenar columna ${stage.name}`);
+      handle.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight");
+      handle.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const destination = stages[position + (event.key === "ArrowLeft" ? -1 : 1)];
+        if (destination) moveColumn(board.id, stage.id, destination.id);
+      });
+      enableDrag(handle, column, {
+        title: stage.name, stageId: stage.id, boardId: board.id,
+        onDrop: (destination) => moveColumn(board.id, stage.id, destination)
+      });
+      controls.append(handle);
+    }
+    header.append(heading, controls);
+    const cards = element("div", "cards");
+    cards.append(...tasks.map((task) => card(task, stage, today)));
+    if (!tasks.length) cards.append(element("p", "empty", search ? "Sin coincidencias" : "Sin tareas en este estado"));
+    const add = button("add", "＋ Añadir tarea", () => openTask(stage.id));
+    column.append(header, cards, add);
+    get("columns").append(column);
+  }
+}
+
+function ownerProfile(board, name) {
+  return board?.owners?.find((owner) => normalize(owner.name) === normalize(name.trim()));
+}
+
+function refreshTaskOwners(board, selected = taskForm.elements.owner.value) {
+  const picker = taskForm.elements.owner;
+  const profile = ownerProfile(board, selected);
+  const options = (board?.owners ?? []).map((owner) => new Option(owner.name, owner.name));
+  if (selected && !profile) options.push(new Option(selected + " (fuera del directorio)", selected));
+  picker.replaceChildren(new Option("Sin responsable", ""), ...options);
+  picker.value = profile?.name ?? selected;
+  const contact = get("task-owner-profile");
+  contact.replaceChildren();
+  if (profile) {
+    const swatch = element("span", "owner-color");
+    swatch.style.backgroundColor = profile.color;
+    swatch.setAttribute("aria-hidden", "true");
+    contact.append(swatch, profile.email);
+  }
+}
+
+function openTask(stage, task) {
+  editingTask = { boardId: currentBoard().id, taskId: task?.id, initialOwner: task?.owner ?? "" };
+  taskForm.reset();
+  get("task-stage").replaceChildren(...boardStages(currentBoard()).map((item) => new Option(item.name, item.id)));
+  taskForm.elements.title.setCustomValidity("");
+  get("task-heading").textContent = task ? "Editar tarea" : "Nueva tarea";
+  get("delete-task").hidden = !task;
+  taskForm.elements.title.value = task?.title ?? "";
+  taskForm.elements.description.value = task?.description ?? "";
+  taskForm.elements.stage.value = stage;
+  taskForm.elements.due.value = task?.due ?? "";
+  taskForm.elements.startDate.value = task?.startDate ?? "";
+  taskForm.elements.due.setCustomValidity("");
+  taskForm.elements.priority.value = task?.priority ?? "";
+  const sprints = currentBoard().sprints ?? [];
+  taskForm.elements.sprintId.replaceChildren(new Option("Sin sprint", ""), ...sprints.map((sprint) => new Option(sprint.name, sprint.id)));
+  taskForm.elements.sprintId.value = task?.sprintId ?? (!task ? currentBoard().activeSprintId ?? "" : "");
+  for (const field of ["blocked", "points", "epic"]) taskForm.elements[field].value = task?.[field] ?? "";
+  refreshTaskOwners(currentBoard(), task?.owner ?? "");
+  taskDialog.showModal();
+}
+
+function trimmedValue(input) {
+  const value = input.value.trim();
+  input.setCustomValidity(value ? "" : "Escribe un nombre antes de guardar.");
+  input.reportValidity();
+  return value;
+}
+
+function saveTask(event) {
+  event.preventDefault();
+  const title = trimmedValue(taskForm.elements.title);
+  if (!title) return;
+  const values = Object.fromEntries(new FormData(taskForm));
+  if (values.startDate && values.due && values.startDate > values.due) {
+    taskForm.elements.due.setCustomValidity("El vencimiento debe ser igual o posterior al inicio previsto.");
+    taskForm.elements.due.reportValidity();
+    return;
+  }
+  const { boardId, taskId, initialOwner } = editingTask;
+  const task = { ...values, title, description: values.description.trim(), id: taskId ?? crypto.randomUUID() };
+  for (const field of ["owner", "blocked", "epic"]) task[field] = task[field].trim();
+  if (!commit((next) => {
+    const board = next.boards.find((item) => item.id === boardId);
+    if (!boardStages(board).some((stage) => stage.id === task.stage)) throw new Error("El estado ya no existe");
+    if (task.sprintId && !board.sprints?.some((sprint) => sprint.id === task.sprintId)) throw new Error("El sprint ya no existe");
+    const profile = ownerProfile(board, task.owner);
+    task.owner = profile?.name ?? task.owner;
+    if (!taskId) {
+      recordStage(task, task.stage, boardStages(board));
+      board.tasks.push(task);
+      return;
+    }
+    const index = board.tasks.findIndex((item) => item.id === taskId);
+    if (index < 0) throw new Error("La tarea ya no existe");
+    if (values.owner.trim() === initialOwner) task.owner = board.tasks[index].owner ?? "";
+    recordStage(task, task.stage, boardStages(board), board.tasks[index].history);
+    board.tasks[index] = task;
+  })) {
+    alert(get("status").textContent);
+    return;
+  }
+  activeStage = task.stage;
+  get("search").value = "";
+  taskDialog.close();
+  render();
+  get("new-task").focus();
+}
+
+function renderStageEditors(focusId) {
+  const editors = get("stage-editors");
+  editors.replaceChildren();
+  for (const stage of stageDrafts) {
+    const row = element("div", "stage-editor");
+    const label = element("label", "", "Nombre del estado");
+    const name = element("input");
+    name.required = true;
+    name.maxLength = 40;
+    name.value = stage.name;
+    name.addEventListener("input", () => {
+      stage.name = name.value;
+      for (const option of editors.querySelectorAll("option")) {
+        if (option.value === stage.id) option.textContent = stage.name.trim() || "Estado nuevo";
+      }
+    });
+    label.append(name);
+    const completion = element("label", "completion", "Cuenta como tarea hecha");
+    const checkbox = element("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = Boolean(stage.complete);
+    checkbox.addEventListener("change", () => { stage.complete = checkbox.checked; });
+    completion.prepend(checkbox);
+    const remove = button("danger", "Eliminar estado", () => {
+      stageDrafts = stageDrafts.filter((item) => item.id !== stage.id);
+      if (boardStages(currentBoard()).some((item) => item.id === stage.id)) {
+        removedStages.push({ id: stage.id, name: stage.name.trim() || "Estado eliminado", target: "" });
+      }
+      renderStageEditors(stageDrafts[0].id);
+    });
+    remove.disabled = stageDrafts.length === 1;
+    row.append(label, completion, remove);
+    editors.append(row);
+    if (stage.id === focusId) name.focus();
+  }
+  for (const removed of removedStages) {
+    const row = element("div", "stage-editor");
+    const count = currentBoard().tasks.filter((task) => task.stage === removed.id).length;
+    if (count) {
+      const label = element("label", "", `Mover tareas de «${removed.name}» a`);
+      const target = element("select");
+      target.required = true;
+      target.append(new Option("Elige un estado", ""), ...stageDrafts.map((item) =>
+        new Option(item.name.trim() || "Estado nuevo", item.id)));
+      target.value = stageDrafts.some((item) => item.id === removed.target) ? removed.target : "";
+      target.addEventListener("change", () => { removed.target = target.value; });
+      label.append(target);
+      row.append(label);
+    } else {
+      row.append(element("p", "", `Se eliminará «${removed.name}» al guardar.`));
+    }
+    editors.append(row);
+  }
+}
+
+let systemFonts = [];
+let ownerDrafts = [];
+
+function renderOwners(focusId) {
+  const editors = get("owner-editors");
+  editors.replaceChildren();
+  for (const owner of ownerDrafts) {
+    const row = element("div", "stage-editor");
+    for (const [key, label, type, length] of [
+      ["name", "Nombre", "text", 60],
+      ["email", "Correo electrónico", "email", 254],
+      ["color", "Color", "color", 0]
+    ]) {
+      const field = element("label", "", label);
+      const input = element("input");
+      input.type = type;
+      if (length) input.maxLength = length;
+      input.required = true;
+      input.value = owner[key];
+      input.addEventListener("input", () => { owner[key] = input.value; });
+      field.append(input);
+      row.append(field);
+    }
+    row.append(button("danger", "Quitar responsable", () => {
+      ownerDrafts = ownerDrafts.filter((item) => item.id !== owner.id);
+      renderOwners();
+      get("add-owner").focus();
+    }));
+    editors.append(row);
+    if (owner.id === focusId) row.querySelector("input").focus();
+  }
+}
+
+get("add-owner").addEventListener("click", () => {
+  const owner = { id: crypto.randomUUID(), name: "", email: "", color: "#5642c5" };
+  ownerDrafts.push(owner);
+  renderOwners(owner.id);
+});
+
+boardForm.addEventListener("invalid", (event) => {
+  const section = event.target.closest(".board-settings");
+  if (section) section.open = true;
+}, true);
+
+function populateFonts(selected) {
+  const options = [...new Set(["Consolas", ...systemFonts, selected])];
+  boardForm.elements.font.replaceChildren(...options.map((name) => new Option(name, name, false, name === selected)));
+}
+
+get("load-fonts").addEventListener("click", async () => {
+  const status = get("font-status");
+  if (typeof window.queryLocalFonts !== "function") {
+    status.textContent = "Este navegador no permite listar las fuentes instaladas.";
+    return;
+  }
+  try {
+    const fonts = await window.queryLocalFonts();
+    systemFonts = [...new Set(fonts.map((font) => font.family))].sort((a, b) => a.localeCompare(b));
+    populateFonts(boardForm.elements.font.value || "Consolas");
+    status.textContent = systemFonts.length ? "Fuentes del sistema disponibles." : "No se encontraron fuentes adicionales.";
+  } catch {
+    status.textContent = "No se pudo acceder a las fuentes del sistema. Revisa el permiso del navegador.";
+  }
+});
+
+function openBoard(configure) {
+  renamingBoard = configure ? currentBoard().id : null;
+  boardForm.reset();
+  boardForm.elements.name.setCustomValidity("");
+  boardForm.elements.name.value = configure ? currentBoard().name : "";
+  get("font-settings").hidden = !configure;
+  get("icon-settings").hidden = !configure;
+  boardForm.elements.appIcon.value = appIcons.has(workspace.appIcon) ? workspace.appIcon : "wave";
+  get("icon-preview").src = appIconSource(boardForm.elements.appIcon.value);
+  get("font-status").textContent = "";
+  populateFonts(configure ? currentBoard().font || "Consolas" : "Consolas");
+  get("board-heading").textContent = configure ? "Configurar tablero" : "Nuevo tablero";
+  get("board-error").textContent = "";
+  get("stage-settings").hidden = !configure;
+  get("owner-settings").hidden = !configure;
+  get("general-settings").open = true;
+  get("stage-settings").open = false;
+  get("owner-settings").open = false;
+  ownerDrafts = configure ? structuredClone(currentBoard().owners ?? []) : [];
+  renderOwners();
+  stageDrafts = configure ? structuredClone(boardStages(currentBoard())) : [];
+  removedStages = [];
+  renderStageEditors();
+  boardDialog.showModal();
+}
+
+get("add-stage").addEventListener("click", () => {
+  const stage = { id: crypto.randomUUID(), name: "", complete: false };
+  stageDrafts.push(stage);
+  renderStageEditors(stage.id);
+});
+for (const dialog of [taskDialog, boardDialog]) {
+  dialog.querySelector(".close").addEventListener("click", () => dialog.close());
+}
+for (const input of [taskForm.elements.title, boardForm.elements.name]) {
+  input.addEventListener("input", () => input.setCustomValidity(""));
+}
+taskForm.addEventListener("submit", saveTask);
+taskForm.elements.owner.addEventListener("change", () => {
+  refreshTaskOwners(workspace.boards.find((board) => board.id === editingTask.boardId));
+});
+for (const name of ["startDate", "due"]) {
+  taskForm.elements[name].addEventListener("input", () => taskForm.elements.due.setCustomValidity(""));
+}
+get("delete-task").addEventListener("click", () => {
+  if (!confirm("¿Eliminar esta tarea?")) return;
+  const { boardId, taskId } = editingTask;
+  if (!commit((next) => {
+    const board = next.boards.find((item) => item.id === boardId);
+    board.tasks = board.tasks.filter((task) => task.id !== taskId);
+  })) {
+    alert(get("status").textContent);
+    return;
+  }
+  taskDialog.close();
+  render();
+  get("new-task").focus();
+});
+boardForm.elements.appIcon.addEventListener("change", (event) => {
+  get("icon-preview").src = appIconSource(event.target.value);
+});
+boardForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const name = trimmedValue(boardForm.elements.name);
+  if (!name) return;
+  const error = get("board-error");
+  error.textContent = "";
+  const stages = stageDrafts.map((stage) => ({ ...stage, name: stage.name.trim() }));
+  const stageNames = new Set(stages.map((stage) => normalize(stage.name)));
+  const owners = ownerDrafts.map((owner) => ({ ...owner, name: owner.name.trim(), email: owner.email.trim() }));
+  const ownerNames = new Set(owners.map((owner) => normalize(owner.name)));
+  if (renamingBoard && (ownerNames.has("") || ownerNames.size !== owners.length)) {
+    get("owner-settings").open = true;
+    error.textContent = "Cada responsable debe tener un nombre distinto y no puede quedar vacío.";
+    error.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  if (renamingBoard && (stageNames.has("") || stageNames.size !== stages.length)) {
+    error.textContent = "Cada estado debe tener un nombre distinto y no puede quedar vacío.";
+    error.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  let needsDestination = false;
+  if (!commit((next) => {
+    if (renamingBoard) {
+      const board = next.boards.find((item) => item.id === renamingBoard);
+      const retained = new Set(stages.map((stage) => stage.id));
+      const destinations = new Map(removedStages.map((stage) => [stage.id, stage.target]));
+      const stageOptions = [...boardStages(board).filter((stage) => !retained.has(stage.id)), ...stages];
+      for (const task of board.tasks) {
+        if (retained.has(task.stage)) continue;
+        const target = destinations.get(task.stage);
+        if (!retained.has(target)) {
+          needsDestination = true;
+          throw new Error("Falta el estado de destino");
+        }
+        recordStage(task, target, stageOptions, task.history);
+      }
+      board.name = name;
+      const oldNames = new Map((board.owners ?? []).map((owner) => [owner.id, normalize(owner.name)]));
+      const renamedOwners = new Map(owners.filter((owner) => oldNames.has(owner.id))
+        .map((owner) => [oldNames.get(owner.id), owner.name]));
+      for (const task of board.tasks) {
+        if (task.owner) task.owner = renamedOwners.get(normalize(task.owner)) ?? task.owner;
+      }
+      board.owners = owners;
+      board.font = boardForm.elements.font.value || "Consolas";
+      next.appIcon = boardForm.elements.appIcon.value;
+      board.stages = stages;
+    } else {
+      const board = { id: crypto.randomUUID(), name, tasks: [] };
+      next.boards.push(board);
+      next.activeId = board.id;
+    }
+  })) {
+    error.textContent = needsDestination ? "Hay tareas sin destino. Cierra y vuelve a abrir la configuración para revisar los estados." : get("status").textContent;
+    error.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  if (!renamingBoard) activeStage = "todo";
+  get("search").value = "";
+  boardDialog.close();
+  render();
+});
+get("boards").addEventListener("change", (event) => {
+  const id = event.target.value;
+  if (commit((next) => { next.activeId = id; })) {
+    activeStage = "todo";
+    get("search").value = "";
+  }
+  render();
+});
+get("new-board").addEventListener("click", () => openBoard(false));
+get("configure-board").addEventListener("click", () => openBoard(true));
+get("new-task").addEventListener("click", () => openTask(activeStage));
+get("search").addEventListener("input", () => render());
+function showBoardContent(visible) {
+  get("board-content").hidden = !visible;
+  get("toggle-board").setAttribute("aria-expanded", String(visible));
+  get("toggle-board-label").textContent = visible ? "Ocultar tablero" : "Mostrar tablero";
+}
+
+get("toggle-board").addEventListener("click", () => showBoardContent(get("board-content").hidden));
+get("open-dashboard").addEventListener("click", (event) => {
+  event.preventDefault();
+  get("dashboard").open = true;
+  get("dashboard-heading").focus({ preventScroll: true });
+  get("dashboard").scrollIntoView({ block: "start" });
+});
+get("back-to-board").addEventListener("click", (event) => {
+  event.preventDefault();
+  showBoardContent(true);
+  get("board-title").focus({ preventScroll: true });
+  get("board-title").scrollIntoView({ block: "start" });
+});
+dashboardForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const period = Object.fromEntries(new FormData(dashboardForm));
+  const error = get("dashboard-error");
+  error.textContent = "";
+  if (period.start > period.end) {
+    error.textContent = "La fecha final debe ser igual o posterior a la fecha inicial.";
+    return;
+  }
+  period.name = period.name.trim();
+  if (!period.name) {
+    error.textContent = "Escribe un nombre para el sprint.";
+    return;
+  }
+  const board = currentBoard();
+  const id = draftingSprintFor === board.id ? crypto.randomUUID() : board.activeSprintId || crypto.randomUUID();
+  if (!commit((next) => {
+    const stored = next.boards.find((item) => item.id === board.id);
+    stored.sprints ??= [];
+    const index = stored.sprints.findIndex((item) => item.id === id);
+    const sprint = { ...period, id };
+    if (index < 0) stored.sprints.push(sprint);
+    else stored.sprints[index] = sprint;
+    stored.activeSprintId = id;
+  })) {
+    error.textContent = get("status").textContent;
+    return;
+  }
+  draftingSprintFor = undefined;
+  get("sprint-editor").open = false;
+  renderDashboard(currentBoard());
+});
+get("new-sprint").addEventListener("click", () => {
+  draftingSprintFor = currentBoard().id;
+  dashboardPeriodKey = undefined;
+  get("sprint-editor").open = true;
+  renderDashboard(currentBoard());
+  dashboardForm.elements.name.focus();
+});
+get("sprint-picker").addEventListener("change", (event) => {
+  const boardId = currentBoard().id;
+  const id = event.target.value;
+  if (commit((next) => { next.boards.find((board) => board.id === boardId).activeSprintId = id; })) {
+    draftingSprintFor = undefined;
+  }
+  renderDashboard(currentBoard());
+});
+get("report-views").addEventListener("click", (event) => {
+  const view = event.target.closest("button[data-view]");
+  if (!view) return;
+  reportView = view.dataset.view;
+  for (const tab of get("report-views").children) tab.setAttribute("aria-pressed", String(tab === view));
+  renderDashboard(currentBoard());
+});
+function downloadWorkspace(name) {
+  const blob = new Blob([JSON.stringify(workspace, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = element("a");
+  link.href = url;
+  link.download = `${name}-${localDate(new Date())}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+get("export").addEventListener("click", () => downloadWorkspace("pulso-tableros"));
+get("import").addEventListener("click", () => get("import-file").click());
+get("import-file").addEventListener("change", async (event) => {
+  const [file] = event.target.files;
+  event.target.value = "";
+  if (!file) return;
+  let imported;
+  try {
+    imported = validateWorkspace(JSON.parse(await file.text()));
+  } catch (error) {
+    get("status").textContent = `No se importó «${file.name}». ${error instanceof SyntaxError ? "El archivo no es un JSON válido." : error.message}`;
+    return;
+  }
+  const tasks = imported.boards.reduce((total, board) => total + board.tasks.length, 0);
+  const question = `¿Reemplazar todos los tableros actuales por la copia «${file.name}»? ` +
+    `Contiene ${imported.boards.length} tablero(s) y ${tasks} tarea(s). ` +
+    "Antes se descargará una copia de los datos actuales.";
+  if (!confirm(question)) return;
+  if (!document.querySelector("main").inert) downloadWorkspace("pulso-antes-de-importar");
+  prepareWorkspace(imported);
+  workspace = imported;
+  document.querySelector("main").inert = false;
+  get("export").hidden = false;
+  get("status").textContent = "";
+  await persist(workspace);
+  if (!saveError) get("status").textContent = `Copia importada: ${imported.boards.length} tablero(s) y ${tasks} tarea(s).`;
+  activeStage = "todo";
+  get("search").value = "";
+  render();
+});
+channel?.addEventListener("message", (event) => {
+  if (typeof event.data !== "string") return;
+  const previousBoard = taskDialog.open && workspace.boards.find((board) => board.id === editingTask.boardId);
+  workspace = JSON.parse(event.data);
+  if (taskDialog.open) {
+    const board = workspace.boards.find((item) => item.id === editingTask.boardId);
+    let selected = taskForm.elements.owner.value;
+    const savedTask = board?.tasks.find((task) => task.id === editingTask.taskId);
+    if (savedTask && selected === editingTask.initialOwner) {
+      selected = savedTask.owner ?? "";
+    } else {
+      const previous = ownerProfile(previousBoard, selected);
+      const updated = previous && board?.owners?.find((owner) => owner.id === previous.id);
+      if (updated) selected = updated.name;
+    }
+    editingTask.initialOwner = savedTask?.owner ?? "";
+    refreshTaskOwners(board, selected);
+  }
+  observeHistory(workspace, new Date().toISOString());
+  render();
+});
+let installPrompt;
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  get("install").hidden = false;
+});
+window.addEventListener("appinstalled", () => {
+  installPrompt = null;
+  get("install").hidden = true;
+});
+get("install").addEventListener("click", async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  get("install").hidden = true;
+});
+// Etapa local: sin service worker. Se elimina cualquiera que haya quedado registrado de una prueba anterior.
+navigator.serviceWorker?.getRegistrations?.().then((registrations) => {
+  for (const registration of registrations) registration.unregister();
+}).catch(() => {});
+if (window.caches) caches.keys().then((keys) => keys.filter((key) => key.startsWith("pulso-")).forEach((key) => caches.delete(key))).catch(() => {});
+start();

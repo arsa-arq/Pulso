@@ -22,28 +22,21 @@ Los datos se guardan en el perfil del navegador, en IndexedDB. La primera vez qu
 
 **Descargar copia de los tableros** exporta un JSON con fecha (`pulso-tableros-AAAA-MM-DD.json`). **Importar copia** restaura un JSON exportado. Pulso valida el archivo, pide confirmación y antes descarga una copia de los datos actuales (`pulso-antes-de-importar-…`). La importación reemplaza todos los tableros. Las pestañas abiertas de Pulso se sincronizan entre sí. Para revisar el diseño móvil durante la etapa local, activa la vista de dispositivo en las herramientas de desarrollo del navegador.
 
-## Usar Pulso en el teléfono (PWA)
+## Publicación (pendiente de decidir)
 
-Pulso es una aplicación web instalable. Cuando el navegador lo permite, aparece **Instalar Pulso en este dispositivo** al final de la página. En iPhone se instala desde Safari con **Compartir → Añadir a pantalla de inicio**. Una vez abierta, funciona sin conexión.
-
-La instalación y el modo sin conexión necesitan HTTPS, salvo en `127.0.0.1`. Para usarla en el teléfono:
-
-1. **Recomendado:** publica el contenido de `dist/` en un hosting estático con HTTPS, como GitHub Pages, Netlify o Cloudflare Pages. No necesita servidor propio.
-2. **Prueba rápida en la red de casa:** ejecuta `PULSO_HOST=0.0.0.0 node server.mjs` (en PowerShell: `$env:PULSO_HOST="0.0.0.0"; node server.mjs`) y abre `http://IP-del-PC:4317/` en el teléfono. Funciona, pero sin instalación ni modo sin conexión, porque no es HTTPS.
-
-Cada dispositivo guarda sus propios datos. Para pasar tableros de uno a otro, usa **Descargar copia** e **Importar copia** hasta que llegue la sincronización de la Etapa 2. Al publicar una versión nueva, cambia `cacheName` en `dist/sw.js`.
+Por ahora Pulso funciona solo como web local y no usa service worker. Ya están preparados el manifiesto (`dist/manifest.webmanifest`) y los iconos (`dist/icons/`). Si más adelante se publica con HTTPS, bastará con añadir un service worker para instalarla y usarla sin conexión. Mientras tanto, para pasar tableros entre dispositivos, usa **Descargar copia** e **Importar copia**.
 
 ## Estructura y pruebas
 
-- `dist/index.html` y `dist/style.css`: página y estilos.
-- `dist/js/app.js`: interfaz, diálogos y eventos.
-- `dist/js/model.js`: reglas de datos sin DOM (historial, sprints, métricas, validación de copias).
-- `dist/js/charts.js`: burndown, burnup, CFD, roadmap y Gantt.
-- `dist/js/storage.js`: IndexedDB con respaldo en `localStorage`.
-- `dist/sw.js`, `dist/manifest.webmanifest` y `dist/icons/`: instalación y uso sin conexión.
+- `src/app.js`: interfaz, diálogos y eventos.
+- `src/model.js`: reglas de datos sin DOM (historial, sprints, métricas, validación de copias).
+- `src/charts.js`: burndown, burnup, CFD, roadmap y Gantt.
+- `src/storage.js`: IndexedDB con respaldo en `localStorage`.
+- `src/dom.js`: utilidades para crear elementos.
+- `dist/`: lo que abre el navegador (`index.html`, `style.css` y `app.js`). `app.js` se genera a partir de `src/` con `npm run build` y no se edita a mano.
 - `tests/`: pruebas del modelo. Ejecuta `npm test` (Node 20 o superior, sin dependencias).
 
-El código usa módulos ES nativos, así que no hay paso de compilación. Abre siempre Pulso a través de `node server.mjs` y no con doble clic en el HTML.
+`npm start` genera `dist/app.js` y arranca el servidor. Si cambias `server.mjs`, detén el servidor con Ctrl+C antes de volver a arrancarlo.
 
 ## Etapa 2 · Piloto colaborativo
 

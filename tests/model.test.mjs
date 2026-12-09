@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   defaultStages, ganttPeriods, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
-} from "../dist/js/model.js";
+} from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
 
