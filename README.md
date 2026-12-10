@@ -34,6 +34,8 @@ En el formulario de la tarea, **Depende de** permite elegir las tareas que deben
 
 En una tarea guardada, **Enviar estado por Gmail** abre Gmail en una pestaña nueva, con la cuenta que tengas iniciada en el navegador, y un mensaje ya escrito para el responsable: estado, vencimiento (y si está vencida), bloqueo, sprint, prioridad y demás datos guardados. Tú revisas y envías el correo. El responsable debe tener correo en **Configurar tablero › Responsables**.
 
+Para pasar una tarea a otro tablero, ábrela y pulsa **⇄ Mover a otro tablero**: eliges el tablero y el estado de destino. Sus subtareas viajan con ella (conservan su estado si el destino tiene uno con el mismo nombre), queda en el sprint activo del destino y se quitan las dependencias con tareas del tablero anterior. Un aviso permite ir directo al tablero de destino. Las subtareas se mueven junto con su tarea principal.
+
 Una tarea puede tener varios responsables: márcalos en **Responsables y bloqueo**. La tarjeta muestra sus iniciales (hasta tres, y +N si hay más), el filtro y el Gantt encuentran la tarea por cualquiera de ellos, el Dashboard la cuenta a cada uno y el correo de estado va a todos los que tengan correo.
 
 Los responsables forman un directorio común: el que crees desde una tarea o desde **Configurar tablero › Responsables** queda disponible en todos los tableros, también en los que crees después. Si cambias el nombre, el correo o el color de un responsable, o lo quitas, el cambio se aplica en todos los tableros. Al actualizar, Pulso unió los responsables que ya tenía cada tablero, sin duplicar los que tienen el mismo nombre.

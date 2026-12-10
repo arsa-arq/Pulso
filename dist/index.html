@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=22b8e87d4d">
-  <script src="app.js?v=ffed284d41" defer></script>
+  <link rel="stylesheet" href="style.css?v=0375b1fef6">
+  <script src="app.js?v=dcb70ff35c" defer></script>
 </head>
 <body>
   <header class="top">
@@ -62,6 +62,7 @@
     </div>
 
     <div id="move-status" class="visually-hidden" role="status"></div>
+    <div id="toast" class="toast" hidden><span id="toast-text"></span><button id="toast-action" type="button" class="quiet"></button></div>
     <section class="hero" aria-labelledby="board-title">
       <div class="hero-title">
         <h1 id="board-title" tabindex="-1"></h1>
@@ -226,7 +227,14 @@
           </div>
         </div>
       </details>
-      <footer class="dialog-actions"><a id="email-task" class="quiet button-link" target="_blank" rel="noopener noreferrer" aria-describedby="email-task-hint"><span class="icon" aria-hidden="true">✉</span>Enviar estado por Gmail</a><button id="delete-task" type="button" class="danger">Eliminar</button><button class="primary">Guardar tarea</button></footer>
+      <div id="move-panel" class="move-panel" hidden>
+        <strong>Mover a otro tablero</strong>
+        <label>Tablero destino<select id="move-board"></select></label>
+        <label>Estado en el destino<select id="move-stage"></select></label>
+        <small id="move-hint" class="move-hint"></small>
+        <div class="move-buttons"><button id="move-cancel" type="button" class="quiet">Cancelar</button><button id="move-confirm" type="button" class="accent-button">Mover tarea</button></div>
+      </div>
+      <footer class="dialog-actions"><a id="email-task" class="quiet button-link" target="_blank" rel="noopener noreferrer" aria-describedby="email-task-hint"><span class="icon" aria-hidden="true">✉</span>Enviar estado por Gmail</a><button id="move-task" type="button" class="quiet" aria-expanded="false" aria-controls="move-panel"><span class="icon" aria-hidden="true">⇄</span>Mover a otro tablero</button><button id="delete-task" type="button" class="danger">Eliminar</button><button class="primary">Guardar tarea</button></footer>
       <small id="email-task-hint" class="email-hint"></small>
     </form>
   </dialog>

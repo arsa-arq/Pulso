@@ -40,7 +40,7 @@ h1{font-size:clamp(1.4rem,4vw,2.2rem);letter-spacing:-.055em;line-height:1.1;mar
 h2{font-size:1.25rem;letter-spacing:-.025em}
 p{color:var(--muted)}
 .top-actions,.toolbar,.dialog-heading,.dialog-actions,.column-header,.meta{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
-.primary{background:var(--accent);color:white}
+.primary,.accent-button{background:var(--accent);color:white}
 .quiet{background:var(--tint);border-color:#ded9fd;color:#392b88}
 .danger{background:#fff0f0;color:#9f2424;margin-right:auto}
 .sprint-brief{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:.45rem 1rem;padding:.48rem .7rem;background:#f8fbfa;border:1px solid #d6e2de;border-left:3px solid #177a69}
@@ -474,8 +474,8 @@ select[multiple]{min-height:6rem;padding:.2rem}
 .pick>label select{width:100%}
 .add-option{flex:none;width:44px;padding:0;font-size:1.1rem;margin-bottom:0}
 .pick:has(#task-owner-profile:not(:empty)) .add-option{margin-bottom:1.35rem}
-.quick-create{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.4rem .6rem;align-items:end;margin:.35rem 0 .6rem;padding:.6rem .7rem;border:1px solid #ded9fd;border-radius:8px;background:var(--tint)}
-.quick-create>strong{grid-column:1/-1;font-size:.875rem}
+.quick-create,.move-panel{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.4rem .6rem;align-items:end;margin:.35rem 0 .6rem;padding:.6rem .7rem;border:1px solid #ded9fd;border-radius:8px;background:var(--tint)}
+.quick-create>strong,.move-panel>strong{grid-column:1/-1;font-size:.875rem}
 .quick-check{display:flex!important;align-items:center;gap:.4rem;min-height:44px}
 .quick-check input{min-height:auto;width:1.05rem;height:1.05rem}
 .quick-error{grid-column:1/-1;margin:0;color:#9f2442;font-weight:650;font-size:.8125rem}
@@ -713,3 +713,11 @@ dialog.settings-dialog{width:min(100% - 1.5rem,42rem)}
 .avatar-more{background:#6b7280!important}
 .gx-owner{display:flex;align-items:center}
 .gx-owner .avatar+.avatar{margin-inline-start:-.35rem;box-shadow:0 0 0 2px #fff}
+
+/* Mover tareas entre tableros */
+.move-panel .move-hint{grid-column:1/-1;color:var(--muted,#5f6470)}
+.move-panel .move-buttons{grid-column:1/-1;display:flex;justify-content:end;gap:.4rem}
+.toast{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:.6rem;max-width:min(92vw,34rem);padding:.5rem .6rem .5rem .9rem;border-radius:10px;background:#1f2430;color:#fff;box-shadow:0 8px 24px #0004;font-size:.875rem}
+.toast[hidden]{display:none}
+.toast button{color:#fff;border-color:#ffffff55;background:transparent;white-space:nowrap}
+.move-panel[hidden]{display:none}

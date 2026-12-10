@@ -4,7 +4,7 @@ import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
   subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife,
-  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames
+  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -393,4 +393,28 @@ test("varios responsables por tarea", () => {
   const summary = dashboardSummary({ ...board, stages: [{ id: "doing", name: "En curso" }] }, "2026-03-05");
   assert.equal(summary.owners.get("ana").active, 1);
   assert.equal(summary.owners.get("luis").active, 1);
+});
+
+test("mover una tarea con sus subtareas a otro tablero", () => {
+  const stages = [{ id: "a1", name: "Por hacer" }, { id: "a2", name: "Hecho", complete: true }];
+  const data = { boards: [
+    { id: "A", name: "A", stages, tasks: [
+      { id: "t", title: "T", stage: "a1", dependsOn: ["x"], history: [{ stage: "a1" }] },
+      { id: "s", title: "S", stage: "a2", parentId: "t", history: [{ stage: "a2", finished: true }] },
+      { id: "x", title: "X", stage: "a1", dependsOn: ["t"], history: [] }] },
+    { id: "B", name: "B", activeSprintId: "sb", sprints: [{ id: "sb", name: "Semana 1" }],
+      stages: [{ id: "b1", name: "Pendiente" }, { id: "b2", name: "Hecho", complete: true }], tasks: [] }
+  ] };
+  assert.equal(moveTaskToBoard(data, "A", "t", "B", "b1"), 2);
+  const [a, b] = data.boards;
+  assert.deepEqual(a.tasks.map((t) => t.id), ["x"]);
+  assert.deepEqual(a.tasks[0].dependsOn, []);
+  const t = b.tasks.find((item) => item.id === "t");
+  const s = b.tasks.find((item) => item.id === "s");
+  assert.equal(t.stage, "b1");
+  assert.equal(t.sprintId, "sb");
+  assert.deepEqual(t.dependsOn, []);
+  assert.equal(s.stage, "b2", "la subtarea conserva el estado por nombre");
+  assert.equal(s.history.at(-1).finished, undefined, "no se cuenta como terminada dos veces");
+  assert.throws(() => moveTaskToBoard(data, "B", "s", "A", "a1"));
 });

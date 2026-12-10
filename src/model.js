@@ -728,3 +728,40 @@ export function workingDaysBetween(from, to, calendar) {
   for (let date = shiftDate(from, 1); date <= to; date = shiftDate(date, 1)) if (isWorkingDay(date, calendar)) count++;
   return count;
 }
+
+// Mueve una tarea principal (con sus subtareas) a otro tablero.
+// Quita las dependencias que cruzarían tableros y usa el sprint activo del destino.
+export function moveTaskToBoard(data, fromId, taskId, toId, stageId) {
+  const source = data.boards.find((board) => board.id === fromId);
+  const target = data.boards.find((board) => board.id === toId);
+  if (!source || !target || source === target) throw new Error("Elige otro tablero");
+  const task = source.tasks.find((item) => item.id === taskId);
+  if (!task) throw new Error("La tarea ya no existe");
+  if (task.parentId) throw new Error("Las subtareas se mueven junto con su tarea principal");
+  const targetStages = boardStages(target);
+  if (!targetStages.some((stage) => stage.id === stageId)) throw new Error("El estado ya no existe");
+  const sourceStages = boardStages(source);
+  const moved = [task, ...subtasksOf(source, taskId)];
+  const ids = new Set(moved.map((item) => item.id));
+  source.tasks = source.tasks.filter((item) => !ids.has(item.id));
+  for (const item of source.tasks) {
+    if (item.dependsOn?.some((id) => ids.has(id))) item.dependsOn = item.dependsOn.filter((id) => !ids.has(id));
+  }
+  const sprint = defaultSprintFor(target);
+  for (const item of moved) {
+    const before = sourceStages.find((stage) => stage.id === item.stage);
+    const destination = item === task ? stageId
+      : targetStages.find((stage) => normalize(stage.name) === normalize(before?.name ?? ""))?.id ?? targetStages[0].id;
+    const length = item.history?.length ?? 0;
+    recordStage(item, destination, targetStages, item.history ?? []);
+    const entry = item.history.length > length ? item.history.at(-1) : null;
+    if (entry) {
+      entry.board = target.name;
+      if (before?.complete) delete entry.finished;
+    }
+    item.sprintId = sprint;
+    item.dependsOn = (item.dependsOn ?? []).filter((id) => ids.has(id));
+    target.tasks.push(item);
+  }
+  return moved.length;
+}

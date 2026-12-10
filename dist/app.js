@@ -752,6 +752,43 @@ function workingDaysBetween(from, to, calendar) {
   return count;
 }
 
+// Mueve una tarea principal (con sus subtareas) a otro tablero.
+// Quita las dependencias que cruzarían tableros y usa el sprint activo del destino.
+function moveTaskToBoard(data, fromId, taskId, toId, stageId) {
+  const source = data.boards.find((board) => board.id === fromId);
+  const target = data.boards.find((board) => board.id === toId);
+  if (!source || !target || source === target) throw new Error("Elige otro tablero");
+  const task = source.tasks.find((item) => item.id === taskId);
+  if (!task) throw new Error("La tarea ya no existe");
+  if (task.parentId) throw new Error("Las subtareas se mueven junto con su tarea principal");
+  const targetStages = boardStages(target);
+  if (!targetStages.some((stage) => stage.id === stageId)) throw new Error("El estado ya no existe");
+  const sourceStages = boardStages(source);
+  const moved = [task, ...subtasksOf(source, taskId)];
+  const ids = new Set(moved.map((item) => item.id));
+  source.tasks = source.tasks.filter((item) => !ids.has(item.id));
+  for (const item of source.tasks) {
+    if (item.dependsOn?.some((id) => ids.has(id))) item.dependsOn = item.dependsOn.filter((id) => !ids.has(id));
+  }
+  const sprint = defaultSprintFor(target);
+  for (const item of moved) {
+    const before = sourceStages.find((stage) => stage.id === item.stage);
+    const destination = item === task ? stageId
+      : targetStages.find((stage) => normalize(stage.name) === normalize(before?.name ?? ""))?.id ?? targetStages[0].id;
+    const length = item.history?.length ?? 0;
+    recordStage(item, destination, targetStages, item.history ?? []);
+    const entry = item.history.length > length ? item.history.at(-1) : null;
+    if (entry) {
+      entry.board = target.name;
+      if (before?.complete) delete entry.finished;
+    }
+    item.sprintId = sprint;
+    item.dependsOn = (item.dependsOn ?? []).filter((id) => ids.has(id));
+    target.tasks.push(item);
+  }
+  return moved.length;
+}
+
 // ---- src/storage.js ----
 // Almacenamiento: IndexedDB con respaldo en localStorage.
 
@@ -2530,6 +2567,8 @@ function openTask(stage, task) {
   taskForm.elements.title.setCustomValidity("");
   get("task-heading").textContent = task ? (task.parentId ? "Editar subtarea" : "Editar tarea") : "Nueva tarea";
   get("delete-task").hidden = !task;
+  closeMovePanel();
+  get("move-task").hidden = !task || Boolean(task.parentId) || workspace.boards.length < 2;
   taskForm.elements.title.value = task?.title ?? "";
   taskForm.elements.description.value = task?.description ?? "";
   taskForm.elements.stage.value = stage;
@@ -3011,6 +3050,7 @@ function saveTask(event, { stay = false } = {}) {
     editingTask.snapshot = taskSnapshot();
     get("task-heading").textContent = saved.parentId ? "Editar subtarea" : "Editar tarea";
     get("delete-task").hidden = false;
+    get("move-task").hidden = Boolean(saved.parentId) || workspace.boards.length < 2;
     render();
     updateStatusEmail();
     return true;
@@ -3206,6 +3246,82 @@ get("task-owners").addEventListener("change", () => {
 for (const name of ["startDate", "due"]) {
   taskForm.elements[name].addEventListener("input", () => taskForm.elements.due.setCustomValidity(""));
 }
+let toastToken = 0;
+function showToast(text, label, action) {
+  const toast = get("toast");
+  get("toast-text").textContent = text;
+  const actionButton = get("toast-action");
+  actionButton.textContent = label;
+  actionButton.onclick = () => {
+    toast.hidden = true;
+    action();
+  };
+  toast.hidden = false;
+  const token = ++toastToken;
+  setTimeout(() => { if (token === toastToken) toast.hidden = true; }, 7000);
+}
+
+function closeMovePanel() {
+  get("move-panel").hidden = true;
+  get("move-task").setAttribute("aria-expanded", "false");
+}
+
+function fillMoveStages() {
+  const target = workspace.boards.find((board) => board.id === get("move-board").value);
+  const stages = target ? boardStages(target) : [];
+  const now = boardStages(editingBoard()).find((stage) => stage.id === editingStoredTask()?.stage);
+  get("move-stage").replaceChildren(...stages.map((stage) => new Option(stage.name, stage.id)));
+  get("move-stage").value = stages.find((stage) => normalize(stage.name) === normalize(now?.name ?? ""))?.id ?? stages[0]?.id ?? "";
+  const children = subtasksOf(editingBoard(), editingTask.taskId).length;
+  get("move-hint").textContent = [
+    children && `Se moverán también sus ${children} ${children === 1 ? "subtarea" : "subtareas"}.`,
+    "Las dependencias con tareas del tablero actual se quitarán.",
+    target && `Quedará en el sprint activo de «${target.name}».`
+  ].filter(Boolean).join(" ");
+}
+
+get("move-task").addEventListener("click", () => {
+  if (!get("move-panel").hidden) {
+    closeMovePanel();
+    return;
+  }
+  closeQuickCreate();
+  const others = workspace.boards.filter((board) => board.id !== editingTask.boardId);
+  get("move-board").replaceChildren(...others.map((board) => new Option(board.name, board.id)));
+  fillMoveStages();
+  get("move-panel").hidden = false;
+  get("move-task").setAttribute("aria-expanded", "true");
+  get("move-board").focus();
+});
+get("move-board").addEventListener("change", fillMoveStages);
+get("move-cancel").addEventListener("click", () => {
+  closeMovePanel();
+  get("move-task").focus();
+});
+get("move-confirm").addEventListener("click", () => {
+  if (taskChanged() && !saveTask(null, { stay: true })) return;
+  const { boardId, taskId } = editingTask;
+  const targetId = get("move-board").value;
+  const stageId = get("move-stage").value;
+  const title = editingStoredTask()?.title ?? "";
+  let count = 0;
+  if (!commit((next) => { count = moveTaskToBoard(next, boardId, taskId, targetId, stageId); })) {
+    alert(get("status").textContent);
+    return;
+  }
+  const target = workspace.boards.find((board) => board.id === targetId);
+  closeMovePanel();
+  taskDialog.close();
+  render();
+  const message = `Se movió «${title}»${count > 1 ? ` con ${count - 1} ${count === 2 ? "subtarea" : "subtareas"}` : ""} a «${target?.name ?? ""}».`;
+  get("move-status").textContent = message;
+  showToast(message, "Ir al tablero", () => {
+    selectBoard(targetId);
+    render();
+  });
+  get("new-task").focus();
+});
+
 get("delete-task").addEventListener("click", () => {
   const { boardId, taskId } = editingTask;
   const current = editingBoard();
