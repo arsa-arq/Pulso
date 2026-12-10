@@ -897,6 +897,7 @@ dialog.data-dialog{width:min(100% - 1.5rem,46rem)}
 .rp-svg text{font-family:inherit}
 .rp-axis{font-size:11px;fill:#6b7282}
 .rp-label{font-size:12px;fill:#1f2430;font-weight:600}
+.rp-label.strong{font-weight:800}
 .rp-value{font-size:12px;fill:#1f2430;font-variant-numeric:tabular-nums}
 .rp-in{font-size:11px;fill:#fff;font-weight:700}
 .rp-in.dark{fill:#1f2430}
@@ -919,3 +920,4 @@ dialog.data-dialog{width:min(100% - 1.5rem,46rem)}
   body.printing-report .chart-help{display:none}
   body.printing-report .report-section{break-inside:auto}
 }
+.sprint-kpi.bad .sprint-kpi-value{color:#a3243b}

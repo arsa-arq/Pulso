@@ -4,7 +4,7 @@ import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
   subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife,
-  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport
+  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport, workTasks, taskExpected, taskEarned, taskExecution
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -503,4 +503,24 @@ test("indicadores de cumplimiento para los informes", () => {
   const strategic = strategicReport([board], "2026-03-10", { weekend: [6, 0], holidays: [] });
   assert.equal(strategic.weeks.length, 8);
   assert.equal(strategic.weeks.at(-1).done, 2);
+});
+
+test("ejecución medida por tareas, no por tablero", () => {
+  const board = { stages: [{ id: "todo", name: "Por hacer" }, { id: "doing", name: "En curso" }, { id: "done", name: "Hecho", complete: true }], tasks: [
+    { id: "e", title: "Épica", stage: "doing" },
+    { id: "s1", title: "Sub 1", stage: "done", parentId: "e", due: "2026-03-01" },
+    { id: "s2", title: "Sub 2", stage: "todo", parentId: "e", startDate: "2026-03-01", due: "2026-03-21" },
+    { id: "c", title: "Con chequeo", stage: "doing", due: "2026-03-05", checklist: [{ id: "1", text: "a", done: true }, { id: "2", text: "b", done: false }] },
+    { id: "x", title: "Sin fecha", stage: "todo" }
+  ] };
+  assert.deepEqual(workTasks(board).map((task) => task.id), ["s1", "s2", "c", "x"]);
+  assert.equal(taskExpected(board.tasks[2], "2026-03-11"), 50);
+  assert.equal(taskExpected(board.tasks[4], "2026-03-11"), null);
+  assert.equal(taskEarned(board, board.tasks[3]), 50);
+  const run = taskExecution(board, workTasks(board), "2026-03-11");
+  assert.deepEqual([run.dated, run.undated, run.expectedSum, run.earnedSum, run.index], [3, 1, 250, 150, 0.6]);
+  const report = managementReport({ boards: [board] }, "2026-03-11");
+  assert.equal(report.projects[0].total, 4);
+  assert.equal(report.totals.index, 0.6);
+  assert.equal(report.projects[0].lateTasks[0].title, "Con chequeo");
 });

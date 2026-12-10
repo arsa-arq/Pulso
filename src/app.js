@@ -2263,7 +2263,7 @@ function renderReport() {
   for (const tab of document.querySelectorAll("[data-report-kind]")) tab.setAttribute("aria-pressed", String(tab.dataset.reportKind === reportKind));
   const organization = appSettings().organization;
   get("report-heading").textContent = reportKinds[reportKind] + (organization ? ` · ${organization}` : "");
-  get("report-date").textContent = "Corte al " + dateFormat.format(new Date(today + "T00:00:00")) + (picker.value ? " · " + boards[0].name : ` · ${plural(boards.length, "proyecto")}`);
+  get("report-date").textContent = "Corte al " + dateFormat.format(new Date(today + "T00:00:00")) + (picker.value ? " · " + boards[0].name : ` · ${plural(boards.length, "tablero")}`);
   const body = get("report-body");
   body.replaceChildren();
   body.dataset.kind = reportKind;

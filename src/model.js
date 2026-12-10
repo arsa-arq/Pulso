@@ -540,7 +540,8 @@ export function managementReport(data, today) {
   const projects = data.boards.map((board) => {
     const stages = boardStages(board);
     const stageOf = (task) => stages.find((stage) => stage.id === task.stage);
-    const activities = board.tasks.filter((task) => isTopLevel(board, task));
+    // La ejecución se mide por tareas: cada tarea de trabajo (sin subtareas) cuenta una vez; el tablero solo agrupa.
+    const activities = workTasks(board);
     const first = stages[0]?.id;
     const counts = { pending: 0, progress: 0, done: 0 };
     for (const task of activities) {
@@ -550,7 +551,11 @@ export function managementReport(data, today) {
       else counts.progress += 1;
     }
     const open = (task) => !stageOf(task)?.complete;
-    const overdue = activities.filter((task) => open(task) && task.due && task.due < today).length;
+    const lateTasks = activities.filter((task) => open(task) && task.due && task.due < today).map((task) => ({
+      title: task.title, owner: taskOwners(task).join(", "), stage: stageOf(task)?.name ?? "Sin estado", due: task.due, delay: daysBetween(task.due, today),
+      parent: parentTask(board, task)?.title ?? ""
+    }));
+    const overdue = lateTasks.length;
     const blocks = board.tasks.filter((task) => open(task) && String(task.blocked ?? "").trim()).map((task) => ({
       id: task.id, title: task.title, reason: task.blocked.trim(), owner: taskOwners(task).join(", "), stage: stageOf(task)?.name ?? "Sin estado",
       due: task.due || "", parent: parentTask(board, task)?.title ?? ""
@@ -559,14 +564,17 @@ export function managementReport(data, today) {
     const percent = total ? Math.round(counts.done / total * 100) : 0;
     const health = !total ? "empty" : counts.done === total ? "done" : blocks.length || overdue ? "attention" : "ontrack";
     const sprint = board.sprints?.find((item) => item.id === board.activeSprintId);
-    const life = boardLife(board, today);
-    const index = scheduleIndex(percent, life);
-    return { id: board.id, name: board.name, total, ...counts, overdue, blocks, percent, health, sprint: sprint?.name ?? "", life,
-      scheduleIndex: index, scheduleLevel: scheduleLevel(index), compliance: deadlineCompliance(board, board.tasks),
+    const execution = taskExecution(board, activities, today);
+    return { id: board.id, name: board.name, total, ...counts, overdue, lateTasks, blocks, percent, health, sprint: sprint?.name ?? "", life: boardLife(board, today),
+      execution, scheduleIndex: execution.index, scheduleLevel: scheduleLevel(execution.index), compliance: deadlineCompliance(board, activities),
       stages: stages.map((stage) => ({ name: stage.name, complete: Boolean(stage.complete), count: activities.filter((task) => task.stage === stage.id).length })) };
   });
   const sum = (key) => projects.reduce((total, project) => total + project[key], 0);
   const total = sum("total");
+  const expectedSum = projects.reduce((value, project) => value + project.execution.expectedSum, 0);
+  const earnedSum = projects.reduce((value, project) => value + project.execution.earnedSum, 0);
+  const dated = projects.reduce((value, project) => value + project.execution.dated, 0);
+  const index = expectedSum ? Math.round(earnedSum / expectedSum * 100) / 100 : null;
   return {
     date: today,
     projects,
@@ -574,6 +582,8 @@ export function managementReport(data, today) {
       blocks: projects.reduce((count, project) => count + project.blocks.length, 0), percent: total ? Math.round(sum("done") / total * 100) : 0,
       measured: projects.reduce((count, project) => count + project.compliance.measured, 0),
       onTime: projects.reduce((count, project) => count + project.compliance.onTime, 0),
+      dated, index, level: scheduleLevel(index),
+      expected: dated ? Math.round(expectedSum / dated) : 0, earned: dated ? Math.round(earnedSum / dated) : 0,
       atRisk: projects.filter((project) => project.scheduleLevel === "bad" || project.health === "attention").length }
   };
 }
@@ -984,9 +994,16 @@ export function strategicReport(boards, today, calendar, now = Date.now()) {
     for (const sprint of board.sprints ?? []) {
       if (sprint.start > today) continue;
       const info = sprintInsights(board, sprint, calendar, now);
-      if (!info.scope && !info.done) continue;
-      sprints.push({ board: board.name, name: sprint.name, start: sprint.start, end: sprint.end, closed: sprint.end < today,
-        committed: info.scope, done: info.done, percent: info.scope ? Math.round(info.done / info.scope * 100) : 0 });
+      const closed = sprint.end < today;
+      const planned = workTasks(board).filter((task) => task.sprintId === sprint.id);
+      if (!planned.length) continue;
+      const doneTasks = planned.filter((task) => {
+        if (!boardStages(board).find((stage) => stage.id === task.stage)?.complete) return false;
+        const finished = taskFinishedAt(task);
+        return !closed || !finished || finished <= sprint.end;
+      });
+      sprints.push({ board: board.name, name: sprint.name, start: sprint.start, end: sprint.end, closed,
+        committed: planned.length, done: doneTasks.length, percent: Math.round(doneTasks.length / planned.length * 100), points: info.done });
     }
     const sprintName = new Map((board.sprints ?? []).map((sprint) => [sprint.id, sprint.name]));
     for (const task of board.tasks.filter((item) => !item.parentId && taskKind(board, item))) {
@@ -1003,6 +1020,7 @@ export function strategicReport(boards, today, calendar, now = Date.now()) {
   const closed = sprints.filter((sprint) => sprint.closed && sprint.committed);
   const reliability = closed.length ? Math.round(closed.reduce((sum, sprint) => sum + Math.min(100, sprint.percent), 0) / closed.length) : null;
   const velocity = closed.length ? closed.reduce((sum, sprint) => sum + sprint.done, 0) / closed.length : null;
+  const pointsVelocity = closed.length ? closed.reduce((sum, sprint) => sum + sprint.points, 0) / closed.length : null;
   // Rendimiento semanal: tareas terminadas en cada una de las últimas 8 semanas.
   const weeks = [];
   for (let index = 7; index >= 0; index--) {
@@ -1010,7 +1028,7 @@ export function strategicReport(boards, today, calendar, now = Date.now()) {
     weeks.push({ start: shiftDate(end, -6), end, done: 0 });
   }
   for (const board of boards) {
-    for (const task of board.tasks) {
+    for (const task of workTasks(board)) {
       const finished = taskFinishedAt(task);
       const week = finished && weeks.find((item) => finished >= item.start && finished <= item.end);
       if (week && boardStages(board).find((stage) => stage.id === task.stage)?.complete) week.done++;
@@ -1020,7 +1038,7 @@ export function strategicReport(boards, today, calendar, now = Date.now()) {
   const before = weeks.slice(0, 4).reduce((sum, week) => sum + week.done, 0);
   const epics = items.filter((item) => item.kind === "epic");
   const deliveries = items.filter((item) => item.kind === "delivery");
-  return { sprints: sprints.slice(-8), reliability, velocity, weeks, recent, before, items, epics, deliveries,
+  return { sprints: sprints.slice(-8), reliability, velocity, pointsVelocity, weeks, recent, before, items, epics, deliveries,
     epicsDone: epics.filter((item) => item.percent === 100).length, deliveriesDone: deliveries.filter((item) => item.percent === 100).length };
 }
 
@@ -1034,7 +1052,7 @@ export function operationalReport(boards, today) {
   const weekAgo = shiftDate(today, -6);
   for (const board of boards) {
     const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
-    for (const task of board.tasks) {
+    for (const task of workTasks(board)) {
       const done = Boolean(stages.get(task.stage)?.complete);
       const names = taskOwners(task).length ? taskOwners(task) : ["Sin responsable"];
       const finished = done ? taskFinishedAt(task) : "";
@@ -1056,7 +1074,7 @@ export function operationalReport(boards, today) {
         }
         owners.set(key, owner);
       }
-      if (!done) pending.push({ board: board.name, title: task.title, owners: taskOwners(task).join(", "), stage: stages.get(task.stage)?.name ?? "Sin estado",
+      if (!done) pending.push({ board: board.name, parent: parentTask(board, task)?.title ?? "", title: task.title, owners: taskOwners(task).join(", "), stage: stages.get(task.stage)?.name ?? "Sin estado",
         due: task.due || "", state, blocked: task.blocked || "", delay: task.due && task.due < today ? daysBetween(task.due, today) : 0 });
     }
   }
@@ -1068,4 +1086,46 @@ export function operationalReport(boards, today) {
   const count = (state) => pending.filter((item) => item.state === state).length;
   return { owners: list, pending, late: count("late"), soon: count("soon"), blocked: count("blocked"), open: pending.length,
     finishedWeek, compliance: measured ? Math.round(onTime / measured * 100) : null, measured };
+}
+
+// Tareas de trabajo: las que no tienen subtareas (una épica se mide por sus subtareas).
+export function workTasks(board) {
+  const parents = new Set(board.tasks.map((task) => task.parentId).filter(Boolean));
+  return board.tasks.filter((task) => !parents.has(task.id));
+}
+
+// Avance que debería llevar una tarea hoy según su inicio y vencimiento (null si no tiene vencimiento).
+export function taskExpected(task, today) {
+  if (!task.due) return null;
+  if (task.due <= today) return 100;
+  const start = task.startDate;
+  if (!start || start > today || start >= task.due) return 0;
+  return Math.round(daysBetween(start, today) / daysBetween(start, task.due) * 100);
+}
+
+// Avance real de una tarea: 100 si está terminada; si no, su lista de chequeo o la posición de su estado.
+export function taskEarned(board, task) {
+  const stages = boardStages(board);
+  const stage = stages.find((item) => item.id === task.stage);
+  if (stage?.complete) return 100;
+  const list = checklistProgress(task);
+  if (list.total) return Math.round(list.done / list.total * 100);
+  return taskProgress(stage, stages);
+}
+
+// Ejecución por tareas: avance real frente al esperado, sumado tarea por tarea (solo tareas con vencimiento).
+export function taskExecution(board, tasks, today) {
+  let dated = 0;
+  let expectedSum = 0;
+  let earnedSum = 0;
+  for (const task of tasks) {
+    const expected = taskExpected(task, today);
+    if (expected === null) continue;
+    dated++;
+    expectedSum += expected;
+    earnedSum += taskEarned(board, task);
+  }
+  const index = expectedSum ? Math.round(earnedSum / expectedSum * 100) / 100 : null;
+  return { dated, undated: tasks.length - dated, expectedSum, earnedSum, index,
+    expected: dated ? Math.round(expectedSum / dated) : 0, earned: dated ? Math.round(earnedSum / dated) : 0 };
 }
