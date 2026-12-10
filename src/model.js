@@ -423,3 +423,19 @@ export function pendingPredecessors(board, task) {
   const complete = new Set(boardStages(board).filter((stage) => stage.complete).map((stage) => stage.id));
   return (task.dependsOn ?? []).map((id) => board.tasks.find((item) => item.id === id)).filter((item) => item && !complete.has(item.stage));
 }
+
+export const defaultPriorities = ["Alta", "Media", "Baja"];
+export const boardPriorities = (board) => board.priorities ?? defaultPriorities;
+export const ownerColors = ["#5642c5", "#0b8a6f", "#b4532a", "#216bbb", "#bd4576", "#617d22", "#7052a0", "#a3243b"];
+
+export function nextSprint(board, today = localDate(new Date())) {
+  const sprints = board.sprints ?? [];
+  const last = sprints.reduce((latest, sprint) => !latest || sprint.end > latest.end ? sprint : latest, null);
+  const start = last?.end && last.end >= today ? shiftDate(last.end, 1) : today;
+  const weekly = sprints.length === 0 || sprints.every((sprint) => /^Semana \d+$/.test(sprint.name));
+  return { name: weekly ? `Semana ${sprints.length + 1}` : `Sprint ${sprints.length + 1}`, start, end: shiftDate(start, 6) };
+}
+
+export function nameTaken(names, name) {
+  return names.some((item) => normalize(item.trim()) === normalize(name.trim()));
+}

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
-  prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
+  prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -251,4 +251,18 @@ test("assignUnsprintedToWeekOne pasa a Semana 1 las tareas sin sprint una sola v
   data.boards[0].tasks.push({ id: "4" });
   assert.equal(assignUnsprintedToWeekOne(data), false);
   assert.equal(data.boards[0].tasks[2].sprintId, undefined, "no vuelve a reasignar tareas nuevas sin sprint");
+});
+
+test("nextSprint propone la semana siguiente", () => {
+  assert.deepEqual(nextSprint({ sprints: [] }, "2026-03-02"), { name: "Semana 1", start: "2026-03-02", end: "2026-03-08" });
+  const board = { sprints: [{ name: "Semana 1", start: "2026-03-02", end: "2026-03-08" }] };
+  assert.deepEqual(nextSprint(board, "2026-03-04"), { name: "Semana 2", start: "2026-03-09", end: "2026-03-15" });
+  assert.equal(nextSprint({ sprints: [{ name: "Sprint inicial", start: "2026-01-01", end: "2026-01-14" }] }, "2026-03-04").name, "Sprint 2");
+  assert.equal(nextSprint(board, "2026-04-01").start, "2026-04-01", "si el último ya pasó, empieza hoy");
+});
+
+test("nameTaken compara sin tildes ni mayúsculas", () => {
+  assert.equal(nameTaken(["Revisión"], " revision "), true);
+  assert.equal(nameTaken(["Alta"], "Urgente"), false);
+  assert.deepEqual(boardPriorities({}), ["Alta", "Media", "Baja"]);
 });

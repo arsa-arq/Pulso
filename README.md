@@ -22,6 +22,8 @@ Las tarjetas muestran una etiqueta de color por prioridad, la fecha de vencimien
 
 Debajo de la búsqueda puedes filtrar por responsable, por prioridad o ver solo las tareas vencidas o bloqueadas. **Limpiar filtros** vuelve a mostrar todo. Atajos: **N** crea una tarea y **/** va a la búsqueda.
 
+En el formulario de la tarea, el botón **＋** junto a Estado, Responsable, Sprint y Prioridad crea una opción nueva sin salir de la tarea: un estado (y si cuenta como hecho), un responsable (nombre, correo opcional y color), un sprint (Pulso propone la semana siguiente) o una prioridad propia del tablero, además de Alta, Media y Baja. La opción se guarda en el tablero al momento y queda elegida en la tarea; guarda la tarea para aplicarla. Pulso no deja crear nombres repetidos.
+
 En el formulario de la tarea, **Depende de** permite elegir las tareas que deben terminar antes (Ctrl o Mayús + clic para varias). Pulso no deja crear dependencias circulares. La tarjeta muestra **⛓ Espera N** mientras alguna de esas tareas siga sin terminar.
 
 En una tarea guardada, **Enviar estado por Gmail** abre Gmail en una pestaña nueva, con la cuenta que tengas iniciada en el navegador, y un mensaje ya escrito para el responsable: estado, vencimiento (y si está vencida), bloqueo, sprint, prioridad y demás datos guardados. Tú revisas y envías el correo. El responsable debe tener correo en **Configurar tablero › Responsables**.

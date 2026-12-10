@@ -3,7 +3,7 @@ import { get, element, button } from "./dom.js";
 import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
-  stageDelays, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, dependencyOptions, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber
+  stageDelays, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nextSprint, nameTaken, dependencyOptions, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { renderGantt, renderRoadmap, renderSprintChart } from "./charts.js";
@@ -760,6 +760,11 @@ function currentFilters(board) {
   owner.replaceChildren(new Option("Todos", ""), new Option("Sin responsable", "-"),
     ...[...names].sort((a, b) => a[1].localeCompare(b[1])).map(([key, name]) => new Option(name, key)));
   owner.value = [...owner.options].some((option) => option.value === selected) ? selected : "";
+  const priorityFilter = get("filter-priority");
+  const chosenPriority = priorityFilter.value;
+  const priorityNames = [...new Set([...boardPriorities(board), ...board.tasks.map((task) => task.priority).filter(Boolean)])];
+  priorityFilter.replaceChildren(new Option("Todas", ""), ...priorityNames.map((name) => new Option(name, name)), new Option("Sin prioridad", "-"));
+  priorityFilter.value = [...priorityFilter.options].some((option) => option.value === chosenPriority) ? chosenPriority : "";
   const filters = {
     search: normalize(get("search").value.trim()),
     owner: owner.value,
@@ -804,7 +809,8 @@ function openTask(stage, task) {
   taskForm.elements.due.value = task?.due ?? "";
   taskForm.elements.startDate.value = task?.startDate ?? "";
   taskForm.elements.due.setCustomValidity("");
-  taskForm.elements.priority.value = task?.priority ?? "";
+  populatePriorities(currentBoard(), task?.priority ?? "");
+  closeQuickCreate();
   const sprints = currentBoard().sprints ?? [];
   taskForm.elements.sprintId.replaceChildren(new Option("Sin sprint", ""), ...sprints.map((sprint) => new Option(sprint.name, sprint.id)));
   taskForm.elements.sprintId.value = task ? task.sprintId ?? "" : defaultSprintFor(currentBoard());
@@ -840,6 +846,146 @@ function updateStatusEmail() {
     : !task.owner
       ? "Asigna y guarda un responsable para enviarle el estado por correo."
       : `Añade el correo de ${task.owner} en Configurar tablero › Responsables.`;
+}
+
+function populatePriorities(board, selected) {
+  const names = [...boardPriorities(board)];
+  if (selected && !names.includes(selected)) names.push(selected);
+  taskForm.elements.priority.replaceChildren(new Option("Sin prioridad", ""), ...names.map((name) => new Option(name, name)));
+  taskForm.elements.priority.value = selected;
+}
+
+function populateTaskSprints(board, selected) {
+  taskForm.elements.sprintId.replaceChildren(new Option("Sin sprint", ""), ...(board.sprints ?? []).map((sprint) => new Option(sprint.name, sprint.id)));
+  taskForm.elements.sprintId.value = selected;
+}
+
+function closeQuickCreate() {
+  taskForm.querySelector(".quick-create")?.remove();
+  for (const item of taskForm.querySelectorAll(".add-option")) item.setAttribute("aria-expanded", "false");
+}
+
+const quickCreateFields = {
+  stage: { title: "Nuevo estado", fields: [["name", "Nombre del estado", "text", 40], ["complete", "Cuenta como tarea hecha", "checkbox"]] },
+  owner: { title: "Nuevo responsable", fields: [["name", "Nombre", "text", 60], ["email", "Correo electrónico (opcional)", "email", 254], ["color", "Color", "color"]] },
+  sprint: { title: "Nuevo sprint", fields: [["name", "Nombre", "text", 60], ["start", "Desde", "date"], ["end", "Hasta", "date"]] },
+  priority: { title: "Nueva prioridad", fields: [["name", "Nombre de la prioridad", "text", 30]] }
+};
+
+function openQuickCreate(trigger) {
+  const kind = trigger.dataset.create;
+  const wasOpen = trigger.getAttribute("aria-expanded") === "true";
+  closeQuickCreate();
+  if (wasOpen) return;
+  const board = workspace.boards.find((item) => item.id === editingTask.boardId);
+  const config = quickCreateFields[kind];
+  const panel = element("div", "quick-create");
+  panel.setAttribute("role", "group");
+  panel.setAttribute("aria-label", config.title);
+  panel.append(element("strong", "", config.title));
+  const inputs = {};
+  const suggestion = kind === "sprint" ? nextSprint(board, localDate(new Date())) : {};
+  for (const [key, label, type, length] of config.fields) {
+    const field = element("label", type === "checkbox" ? "quick-check" : "", label);
+    const input = element("input");
+    input.type = type;
+    if (length) input.maxLength = length;
+    if (type === "color") input.value = ownerColors[(board.owners?.length ?? 0) % ownerColors.length];
+    if (suggestion[key]) input.value = suggestion[key];
+    inputs[key] = input;
+    if (type === "checkbox") field.prepend(input);
+    else field.append(input);
+    panel.append(field);
+  }
+  const error = element("p", "quick-error");
+  error.setAttribute("role", "alert");
+  const actions = element("div", "quick-actions");
+  const create = button("primary", "Crear", () => quickCreate(kind, inputs, error, trigger));
+  const cancel = button("quiet", "Cancelar", () => {
+    closeQuickCreate();
+    trigger.focus();
+  });
+  actions.append(create, cancel);
+  panel.append(error, actions);
+  panel.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && event.target.tagName === "INPUT") {
+      event.preventDefault();
+      create.click();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      cancel.click();
+    }
+  });
+  trigger.setAttribute("aria-expanded", "true");
+  (trigger.closest(".fields") ?? trigger.closest(".pick")).after(panel);
+  inputs.name.focus();
+  inputs.name.select();
+}
+
+function quickCreate(kind, inputs, error, trigger) {
+  const name = inputs.name.value.trim();
+  const boardId = editingTask.boardId;
+  const board = workspace.boards.find((item) => item.id === boardId);
+  error.textContent = "";
+  if (!name) {
+    error.textContent = "Escribe un nombre.";
+    inputs.name.focus();
+    return;
+  }
+  const existing = {
+    stage: boardStages(board).map((item) => item.name),
+    owner: (board.owners ?? []).map((item) => item.name),
+    sprint: (board.sprints ?? []).map((item) => item.name),
+    priority: boardPriorities(board)
+  }[kind];
+  if (nameTaken(existing, name)) {
+    error.textContent = "Ya existe una opción con ese nombre.";
+    inputs.name.focus();
+    return;
+  }
+  if (kind === "owner" && inputs.email.value && !inputs.email.checkValidity()) {
+    error.textContent = "Revisa el correo electrónico.";
+    inputs.email.focus();
+    return;
+  }
+  if (kind === "sprint" && (!inputs.start.value || !inputs.end.value || inputs.start.value > inputs.end.value)) {
+    error.textContent = "Indica fechas válidas: el final debe ser igual o posterior al inicio.";
+    inputs.start.focus();
+    return;
+  }
+  const id = crypto.randomUUID();
+  if (!commit((next) => {
+    const stored = next.boards.find((item) => item.id === boardId);
+    if (kind === "stage") stored.stages = [...boardStages(stored), { id, name, complete: inputs.complete.checked }];
+    if (kind === "owner") stored.owners = [...(stored.owners ?? []), { id, name, email: inputs.email.value.trim(), color: inputs.color.value }];
+    if (kind === "sprint") stored.sprints = [...(stored.sprints ?? []), { id, name, start: inputs.start.value, end: inputs.end.value, goal: "" }];
+    if (kind === "priority") stored.priorities = [...boardPriorities(stored), name];
+  })) {
+    error.textContent = get("status").textContent;
+    return;
+  }
+  const updated = workspace.boards.find((item) => item.id === boardId);
+  if (kind === "stage") {
+    get("task-stage").replaceChildren(...boardStages(updated).map((item) => new Option(item.name, item.id)));
+    taskForm.elements.stage.value = id;
+  } else if (kind === "owner") {
+    refreshTaskOwners(updated, name);
+    editingTask.initialOwner = null;
+  } else if (kind === "sprint") {
+    populateTaskSprints(updated, id);
+  } else {
+    populatePriorities(updated, name);
+  }
+  closeQuickCreate();
+  render();
+  get("move-status").textContent = `Se creó «${name}». Guarda la tarea para aplicarlo.`;
+  trigger.closest(".pick").querySelector("select").focus();
+}
+
+for (const trigger of taskForm.querySelectorAll(".add-option")) {
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.addEventListener("click", () => openQuickCreate(trigger));
 }
 
 function trimmedValue(input) {
