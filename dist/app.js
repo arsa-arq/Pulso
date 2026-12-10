@@ -1217,13 +1217,26 @@ function currentSprint(sprints, today) {
     .sort((a, b) => b.start.localeCompare(a.start))[0] ?? null;
 }
 
+// Meta por defecto de un sprint nuevo: 75 % (redondeado hacia arriba) de las tareas no terminadas que llegarían a él:
+// las del sprint que termina justo antes (o del vigente); si no hay ninguno, las que están «Sin sprint».
+function draftGoal(data, start, today = localDate(new Date())) {
+  const sprints = data.sprints ?? [];
+  const previous = sprints.find((sprint) => sprint.end === shiftDate(start, -1)) ?? currentSprint(sprints, today);
+  let pending = 0;
+  for (const board of data.boards ?? []) {
+    const stages = boardStages(board);
+    pending += board.tasks.filter((task) => (task.sprintId || "") === (previous?.id ?? "") && !stages.find((stage) => stage.id === task.stage)?.complete).length;
+  }
+  return pending ? String(Math.ceil(pending * 0.75)) : "";
+}
+
 // Propuesta de nuevo sprint: la primera semana, desde la actual, que aún no tiene sprint.
 function sprintDraft(data, today = localDate(new Date())) {
   const weekStart = weekStartOf(data);
   let day = today;
   for (let index = 0; index < 260; index++) {
     const week = weekFor(day, weekStart);
-    if (!(data.sprints ?? []).some((sprint) => sprint.start <= week.end && sprint.end >= week.start)) return { ...week, goal: "" };
+    if (!(data.sprints ?? []).some((sprint) => sprint.start <= week.end && sprint.end >= week.start)) return { ...week, goal: draftGoal(data, week.start, today) };
     day = shiftDate(week.end, 1);
   }
   return { ...weekFor(today, weekStart), goal: "" };
@@ -4673,7 +4686,7 @@ function quickCreate(kind, inputs, error, trigger) {
     const stored = next.boards.find((item) => item.id === boardId);
     if (kind === "stage") stored.stages = [...boardStages(stored), { id, name, complete: inputs.complete.checked }];
     if (kind === "owner") stored.owners = [...(stored.owners ?? []), { id, name, email: inputs.email.value.trim(), color: inputs.color.value }];
-    if (kind === "sprint") next.sprints = [...(next.sprints ?? []), { id, name, start: inputs.start.value, end: inputs.end.value, goal: "" }];
+    if (kind === "sprint") next.sprints = [...(next.sprints ?? []), { id, name, start: inputs.start.value, end: inputs.end.value, goal: draftGoal(next, inputs.start.value) }];
     if (kind === "priority") stored.priorities = [...boardPriorities(stored), name];
   })) {
     error.textContent = get("status").textContent;
@@ -5970,6 +5983,7 @@ function sprintRange(sprint) {
   return `${day(sprint.start)} – ${day(sprint.end)} ${sprint.end.slice(0, 4)}`;
 }
 function fillSprintFields(values) {
+  delete sprintField("goal").dataset.touched;
   sprintField("name").value = values.name ?? "";
   sprintField("start").value = values.start ?? "";
   sprintField("end").value = values.end ?? "";
@@ -6060,13 +6074,19 @@ function saveSprintAdmin() {
 }
 sprintField("save").addEventListener("click", saveSprintAdmin);
 sprintField("start").addEventListener("change", () => {
-  if (sprintField("start").value) fillSprintFields({ ...weekFor(sprintField("start").value, weekStartOf(workspace)), goal: sprintField("goal").value });
+  if (!sprintField("start").value) return;
+  const week = weekFor(sprintField("start").value, weekStartOf(workspace));
+  // Al crear, la meta por defecto se recalcula con la semana elegida (salvo que la hayas cambiado a mano).
+  const goal = !sprintAdminEditing && !sprintField("goal").dataset.touched ? draftGoal(workspace, week.start) : sprintField("goal").value;
+  fillSprintFields({ ...week, goal });
 });
+sprintField("goal").addEventListener("input", () => { sprintField("goal").dataset.touched = "1"; });
 dashboardForm.elements.start.addEventListener("change", () => {
   const value = dashboardForm.elements.start.value;
   if (!value) return;
   const week = weekFor(value, weekStartOf(workspace));
   for (const key of ["name", "start", "end"]) dashboardForm.elements[key].value = week[key];
+  if (draftingSprintFor === currentBoard().id) dashboardForm.elements.goal.value = draftGoal(workspace, week.start);
 });
 // Al cambiar el día (Pulso abierto de un día para otro), se actualiza el sprint vigente y se pasan las tareas pendientes.
 let sprintDay0 = localDate(new Date());

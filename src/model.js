@@ -1194,13 +1194,26 @@ export function currentSprint(sprints, today) {
     .sort((a, b) => b.start.localeCompare(a.start))[0] ?? null;
 }
 
+// Meta por defecto de un sprint nuevo: 75 % (redondeado hacia arriba) de las tareas no terminadas que llegarían a él:
+// las del sprint que termina justo antes (o del vigente); si no hay ninguno, las que están «Sin sprint».
+export function draftGoal(data, start, today = localDate(new Date())) {
+  const sprints = data.sprints ?? [];
+  const previous = sprints.find((sprint) => sprint.end === shiftDate(start, -1)) ?? currentSprint(sprints, today);
+  let pending = 0;
+  for (const board of data.boards ?? []) {
+    const stages = boardStages(board);
+    pending += board.tasks.filter((task) => (task.sprintId || "") === (previous?.id ?? "") && !stages.find((stage) => stage.id === task.stage)?.complete).length;
+  }
+  return pending ? String(Math.ceil(pending * 0.75)) : "";
+}
+
 // Propuesta de nuevo sprint: la primera semana, desde la actual, que aún no tiene sprint.
 export function sprintDraft(data, today = localDate(new Date())) {
   const weekStart = weekStartOf(data);
   let day = today;
   for (let index = 0; index < 260; index++) {
     const week = weekFor(day, weekStart);
-    if (!(data.sprints ?? []).some((sprint) => sprint.start <= week.end && sprint.end >= week.start)) return { ...week, goal: "" };
+    if (!(data.sprints ?? []).some((sprint) => sprint.start <= week.end && sprint.end >= week.start)) return { ...week, goal: draftGoal(data, week.start, today) };
     day = shiftDate(week.end, 1);
   }
   return { ...weekFor(today, weekStart), goal: "" };

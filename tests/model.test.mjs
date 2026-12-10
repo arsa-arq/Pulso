@@ -4,7 +4,7 @@ import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
   subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife,
-  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport, workTasks, taskExpected, taskEarned, taskExecution, moveBoard, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, shareSprints, isoWeek, weekFor
+  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport, workTasks, taskExpected, taskEarned, taskExecution, moveBoard, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, shareSprints, isoWeek, weekFor, draftGoal
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -545,6 +545,10 @@ test("sprints semanales: nombre por número de semana, vigencia por fechas y pas
   const data = { boards: [board], sprints: [{ id: "s1", name: "Semana 50 · 2026", start: "2026-12-07", end: "2026-12-13" }], activeSprintId: "s1", migrations: { globalSprints: true, weeklySprints: true } };
   const draft = sprintDraft(data, "2026-12-10");
   assert.deepEqual([draft.name, draft.start, draft.end], ["Semana 51 · 2026", "2026-12-14", "2026-12-20"]);
+  assert.equal(draft.goal, "1", "75 % de 1 tarea no terminada, hacia arriba");
+  board.tasks.push({ id: "d", title: "D", stage: "todo", sprintId: "s1" }, { id: "e", title: "E", stage: "todo", sprintId: "s1" }, { id: "f", title: "F", stage: "todo", sprintId: "s1" }, { id: "g", title: "G", stage: "todo", sprintId: "s1" });
+  assert.equal(draftGoal(data, "2026-12-14", "2026-12-10"), "4", "75 % de 5 = 3,75 → 4");
+  board.tasks.splice(3);
   assert.equal(sprintProblem(data, { ...draft, start: "2026-12-07", end: "2026-12-13" }), "Esa semana ya tiene el sprint «Semana 50 · 2026».");
   assert.equal(sprintProblem(data, draft), "");
   const { sprint } = createSprint(data, draft);
