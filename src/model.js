@@ -148,10 +148,11 @@ export function prepareWorkspace(data, now = new Date().toISOString()) {
   const firstSprintAdded = ensureFirstSprint(data, localDate(new Date(now)));
   const weekOneAssigned = assignUnsprintedToWeekOne(data);
   const tasksObserved = observeHistory(data, now);
+  const sprintsShared = shareSprints(data, localDate(new Date(now)));
   const scopeObserved = recordSprintWork(data, now);
   const ownersShared = shareOwners(data);
   const settingsPrepared = prepareSettings(data);
-  return ownersShared || settingsPrepared || sprintsMigrated || firstSprintAdded || weekOneAssigned || tasksObserved || scopeObserved;
+  return sprintsShared || ownersShared || settingsPrepared || sprintsMigrated || firstSprintAdded || weekOneAssigned || tasksObserved || scopeObserved;
 }
 
 export function taskOwners(task) {
@@ -1002,8 +1003,17 @@ export function strategicReport(boards, today, calendar, now = Date.now()) {
         const finished = taskFinishedAt(task);
         return !closed || !finished || finished <= sprint.end;
       });
-      sprints.push({ board: board.name, name: sprint.name, start: sprint.start, end: sprint.end, closed,
-        committed: planned.length, done: doneTasks.length, percent: Math.round(doneTasks.length / planned.length * 100), points: info.done });
+      // Los sprints son comunes: se suman las tareas de todos los tableros del informe.
+      const entry = sprints.find((item) => item.id === sprint.id);
+      if (entry) {
+        entry.committed += planned.length;
+        entry.done += doneTasks.length;
+        entry.points += info.done;
+        entry.boards.push(board.name);
+      } else {
+        sprints.push({ id: sprint.id, boards: [board.name], name: sprint.name, start: sprint.start, end: sprint.end, closed,
+          committed: planned.length, done: doneTasks.length, points: info.done });
+      }
     }
     const sprintName = new Map((board.sprints ?? []).map((sprint) => [sprint.id, sprint.name]));
     for (const task of board.tasks.filter((item) => !item.parentId && taskKind(board, item))) {
@@ -1015,6 +1025,10 @@ export function strategicReport(boards, today, calendar, now = Date.now()) {
       items.push({ board: board.name, title: task.title, kind, sprint: sprintName.get(task.sprintId) ?? "", due: task.due || "",
         percent: Math.round(count / total * 100), done, late: !done && task.due && task.due < today, detail: progress.total ? `${progress.done}/${progress.total}` : "" });
     }
+  }
+  for (const sprint of sprints) {
+    sprint.percent = Math.round(sprint.done / sprint.committed * 100);
+    sprint.board = sprint.boards.length > 1 ? `${sprint.boards.length} tableros` : sprint.boards[0];
   }
   sprints.sort((a, b) => a.start.localeCompare(b.start));
   const closed = sprints.filter((sprint) => sprint.closed && sprint.committed);
@@ -1167,15 +1181,23 @@ export function sprintDraft(board, today = localDate(new Date())) {
   return { name, start, end: shiftDate(start, Math.max(0, length)), goal: "" };
 }
 
-// Crea el sprint en el tablero; opcionalmente pasa a él las tareas no terminadas del sprint activo y lo activa.
-export function createSprint(board, fields, { moveOpen = false, activate = true } = {}) {
-  const previous = activeSprint(board);
+// Crea el sprint para todos los tableros; opcionalmente pasa a él las tareas no terminadas del sprint activo y lo activa.
+export function createSprint(data, fields, { moveOpen = false, activate = true } = {}) {
+  const previous = activeSprint(data);
   const sprint = { id: crypto.randomUUID(), name: fields.name.trim(), start: fields.start, end: fields.end, goal: fields.goal ?? "" };
-  board.sprints = [...(board.sprints ?? []), sprint];
-  const moved = moveOpen && previous ? unfinishedInSprint(board, previous.id) : [];
-  for (const task of moved) task.sprintId = sprint.id;
-  if (activate) board.activeSprintId = sprint.id;
-  return { sprint, moved: moved.length };
+  data.sprints = [...(data.sprints ?? []), sprint];
+  let moved = 0;
+  if (moveOpen && previous) {
+    for (const board of data.boards ?? []) {
+      for (const task of unfinishedInSprint(board, previous.id)) {
+        task.sprintId = sprint.id;
+        moved++;
+      }
+    }
+  }
+  if (activate) data.activeSprintId = sprint.id;
+  shareSprints(data);
+  return { sprint, moved };
 }
 
 export function sprintProblem(board, fields, editingId = "") {
@@ -1185,4 +1207,70 @@ export function sprintProblem(board, fields, editingId = "") {
   const others = (board.sprints ?? []).filter((sprint) => sprint.id !== editingId).map((sprint) => sprint.name);
   if (nameTaken(others, fields.name)) return "Ya hay un sprint con ese nombre en este tablero.";
   return "";
+}
+
+// Sprints comunes a todos los tableros: la lista maestra vive en data.sprints y data.activeSprintId,
+// y se copia a cada tablero (board.sprints / board.activeSprintId) para las vistas que leen el tablero.
+export function shareSprints(data, today = localDate(new Date())) {
+  let changed = false;
+  data.migrations ??= {};
+  if (!data.migrations.globalSprints) {
+    // Unifica los sprints que existían por tablero: los de igual nombre pasan a ser uno solo.
+    const groups = new Map();
+    for (const board of data.boards) {
+      for (const sprint of board.sprints ?? []) {
+        const key = normalize(sprint.name.trim());
+        const uses = board.tasks.filter((task) => task.sprintId === sprint.id).length;
+        const item = { sprint, board, uses };
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
+      }
+    }
+    const idMap = new Map();
+    const master = [];
+    for (const items of groups.values()) {
+      const chosen = items.find((item) => item.board.id === data.activeId) ?? items.reduce((best, item) => item.uses > best.uses ? item : best);
+      const sprint = { ...chosen.sprint };
+      master.push(sprint);
+      for (const item of items) idMap.set(`${item.board.id}:${item.sprint.id}`, sprint.id);
+    }
+    for (const board of data.boards) {
+      const remap = (id) => id ? idMap.get(`${board.id}:${id}`) ?? id : id;
+      for (const task of board.tasks) task.sprintId = remap(task.sprintId) || "";
+      for (const events of Object.values(board.sprintWork ?? {})) for (const event of events) if (event.sprint) event.sprint = remap(event.sprint);
+    }
+    const activeBoard = data.boards.find((board) => board.id === data.activeId) ?? data.boards[0];
+    data.sprints = master.sort((a, b) => a.start.localeCompare(b.start));
+    data.activeSprintId = activeBoard ? idMap.get(`${activeBoard.id}:${activeBoard.activeSprintId}`) ?? "" : "";
+    data.migrations.globalSprints = true;
+    changed = true;
+  }
+  if (!Array.isArray(data.sprints) || !data.sprints.length) {
+    const sprint = firstSprint(today);
+    data.sprints = [sprint];
+    data.activeSprintId = sprint.id;
+    changed = true;
+  }
+  if (data.activeSprintId !== "" && !data.sprints.some((sprint) => sprint.id === data.activeSprintId)) {
+    const current = data.sprints.find((sprint) => sprint.start <= today && sprint.end >= today) ?? data.sprints.at(-1);
+    data.activeSprintId = current.id;
+    changed = true;
+  }
+  const order = data.sprints.map((sprint) => sprint.id).join();
+  data.sprints.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+  if (data.sprints.map((sprint) => sprint.id).join() !== order) changed = true;
+  const ids = new Set(data.sprints.map((sprint) => sprint.id));
+  const text = JSON.stringify(data.sprints);
+  for (const board of data.boards) {
+    for (const task of board.tasks) {
+      if (task.sprintId && !ids.has(task.sprintId)) {
+        task.sprintId = "";
+        changed = true;
+      }
+    }
+    if (JSON.stringify(board.sprints ?? []) !== text || board.activeSprintId !== data.activeSprintId) changed = true;
+    board.sprints = data.sprints.map((sprint) => ({ ...sprint }));
+    board.activeSprintId = data.activeSprintId;
+  }
+  return changed;
 }

@@ -4,7 +4,7 @@ import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
   subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife,
-  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport, workTasks, taskExpected, taskEarned, taskExecution, moveBoard, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem
+  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport, workTasks, taskExpected, taskEarned, taskExecution, moveBoard, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, shareSprints
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -544,9 +544,33 @@ test("crear sprint desde la configuración: inicia al final del activo y pasa lo
   assert.equal(unfinishedInSprint(board, "s1").length, 1);
   assert.equal(sprintProblem(board, { ...draft, name: "sprint 1" }), "Ya hay un sprint con ese nombre en este tablero.");
   assert.equal(sprintProblem(board, draft), "");
-  const { sprint, moved } = createSprint(board, draft, { moveOpen: true });
+  const data = { boards: [board], sprints: board.sprints, activeSprintId: "s1", migrations: { globalSprints: true } };
+  const { sprint, moved } = createSprint(data, draft, { moveOpen: true });
   assert.equal(moved, 1);
   assert.equal(board.tasks[0].sprintId, sprint.id);
   assert.equal(board.tasks[1].sprintId, "s1");
   assert.equal(activeSprint(board).id, sprint.id);
+  assert.equal(activeSprint(data).id, sprint.id);
+});
+
+test("sprints comunes a todos los tableros: unifica los de igual nombre", () => {
+  const stages = [{ id: "todo", name: "Por hacer" }, { id: "done", name: "Hecho", complete: true }];
+  const data = { activeId: "b1", boards: [
+    { id: "b1", name: "Uno", stages, sprints: [{ id: "x1", name: "Semana 1", start: "2026-12-01", end: "2026-12-07" }], activeSprintId: "x1",
+      tasks: [{ id: "t1", title: "T1", stage: "todo", sprintId: "x1" }], sprintWork: { t1: [{ at: "2026-12-01T00:00:00Z", sprint: "x1" }] } },
+    { id: "b2", name: "Dos", stages, sprints: [{ id: "y1", name: "semana 1", start: "2026-12-03", end: "2026-12-09" }, { id: "y2", name: "Sprint B", start: "2026-12-10", end: "2026-12-20" }], activeSprintId: "y2",
+      tasks: [{ id: "t2", title: "T2", stage: "todo", sprintId: "y1" }, { id: "t3", title: "T3", stage: "todo", sprintId: "y2" }] }
+  ] };
+  assert.equal(shareSprints(data, "2026-12-10"), true);
+  assert.deepEqual(data.sprints.map((sprint) => [sprint.id, sprint.start]), [["x1", "2026-12-01"], ["y2", "2026-12-10"]]);
+  assert.equal(data.activeSprintId, "x1");
+  assert.equal(data.boards[1].tasks[0].sprintId, "x1");
+  assert.equal(data.boards[1].tasks[1].sprintId, "y2");
+  assert.deepEqual(data.boards[1].sprints.map((sprint) => sprint.id), ["x1", "y2"]);
+  assert.equal(data.boards[1].activeSprintId, "x1");
+  const board = newBoard("Nuevo", "2026-12-10");
+  data.boards.push(board);
+  shareSprints(data, "2026-12-10");
+  assert.deepEqual(board.sprints.map((sprint) => sprint.id), ["x1", "y2"]);
+  assert.equal(shareSprints(data, "2026-12-10"), false);
 });

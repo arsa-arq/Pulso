@@ -171,10 +171,11 @@ function prepareWorkspace(data, now = new Date().toISOString()) {
   const firstSprintAdded = ensureFirstSprint(data, localDate(new Date(now)));
   const weekOneAssigned = assignUnsprintedToWeekOne(data);
   const tasksObserved = observeHistory(data, now);
+  const sprintsShared = shareSprints(data, localDate(new Date(now)));
   const scopeObserved = recordSprintWork(data, now);
   const ownersShared = shareOwners(data);
   const settingsPrepared = prepareSettings(data);
-  return ownersShared || settingsPrepared || sprintsMigrated || firstSprintAdded || weekOneAssigned || tasksObserved || scopeObserved;
+  return sprintsShared || ownersShared || settingsPrepared || sprintsMigrated || firstSprintAdded || weekOneAssigned || tasksObserved || scopeObserved;
 }
 
 function taskOwners(task) {
@@ -1025,8 +1026,17 @@ function strategicReport(boards, today, calendar, now = Date.now()) {
         const finished = taskFinishedAt(task);
         return !closed || !finished || finished <= sprint.end;
       });
-      sprints.push({ board: board.name, name: sprint.name, start: sprint.start, end: sprint.end, closed,
-        committed: planned.length, done: doneTasks.length, percent: Math.round(doneTasks.length / planned.length * 100), points: info.done });
+      // Los sprints son comunes: se suman las tareas de todos los tableros del informe.
+      const entry = sprints.find((item) => item.id === sprint.id);
+      if (entry) {
+        entry.committed += planned.length;
+        entry.done += doneTasks.length;
+        entry.points += info.done;
+        entry.boards.push(board.name);
+      } else {
+        sprints.push({ id: sprint.id, boards: [board.name], name: sprint.name, start: sprint.start, end: sprint.end, closed,
+          committed: planned.length, done: doneTasks.length, points: info.done });
+      }
     }
     const sprintName = new Map((board.sprints ?? []).map((sprint) => [sprint.id, sprint.name]));
     for (const task of board.tasks.filter((item) => !item.parentId && taskKind(board, item))) {
@@ -1038,6 +1048,10 @@ function strategicReport(boards, today, calendar, now = Date.now()) {
       items.push({ board: board.name, title: task.title, kind, sprint: sprintName.get(task.sprintId) ?? "", due: task.due || "",
         percent: Math.round(count / total * 100), done, late: !done && task.due && task.due < today, detail: progress.total ? `${progress.done}/${progress.total}` : "" });
     }
+  }
+  for (const sprint of sprints) {
+    sprint.percent = Math.round(sprint.done / sprint.committed * 100);
+    sprint.board = sprint.boards.length > 1 ? `${sprint.boards.length} tableros` : sprint.boards[0];
   }
   sprints.sort((a, b) => a.start.localeCompare(b.start));
   const closed = sprints.filter((sprint) => sprint.closed && sprint.committed);
@@ -1190,15 +1204,23 @@ function sprintDraft(board, today = localDate(new Date())) {
   return { name, start, end: shiftDate(start, Math.max(0, length)), goal: "" };
 }
 
-// Crea el sprint en el tablero; opcionalmente pasa a él las tareas no terminadas del sprint activo y lo activa.
-function createSprint(board, fields, { moveOpen = false, activate = true } = {}) {
-  const previous = activeSprint(board);
+// Crea el sprint para todos los tableros; opcionalmente pasa a él las tareas no terminadas del sprint activo y lo activa.
+function createSprint(data, fields, { moveOpen = false, activate = true } = {}) {
+  const previous = activeSprint(data);
   const sprint = { id: crypto.randomUUID(), name: fields.name.trim(), start: fields.start, end: fields.end, goal: fields.goal ?? "" };
-  board.sprints = [...(board.sprints ?? []), sprint];
-  const moved = moveOpen && previous ? unfinishedInSprint(board, previous.id) : [];
-  for (const task of moved) task.sprintId = sprint.id;
-  if (activate) board.activeSprintId = sprint.id;
-  return { sprint, moved: moved.length };
+  data.sprints = [...(data.sprints ?? []), sprint];
+  let moved = 0;
+  if (moveOpen && previous) {
+    for (const board of data.boards ?? []) {
+      for (const task of unfinishedInSprint(board, previous.id)) {
+        task.sprintId = sprint.id;
+        moved++;
+      }
+    }
+  }
+  if (activate) data.activeSprintId = sprint.id;
+  shareSprints(data);
+  return { sprint, moved };
 }
 
 function sprintProblem(board, fields, editingId = "") {
@@ -1208,6 +1230,72 @@ function sprintProblem(board, fields, editingId = "") {
   const others = (board.sprints ?? []).filter((sprint) => sprint.id !== editingId).map((sprint) => sprint.name);
   if (nameTaken(others, fields.name)) return "Ya hay un sprint con ese nombre en este tablero.";
   return "";
+}
+
+// Sprints comunes a todos los tableros: la lista maestra vive en data.sprints y data.activeSprintId,
+// y se copia a cada tablero (board.sprints / board.activeSprintId) para las vistas que leen el tablero.
+function shareSprints(data, today = localDate(new Date())) {
+  let changed = false;
+  data.migrations ??= {};
+  if (!data.migrations.globalSprints) {
+    // Unifica los sprints que existían por tablero: los de igual nombre pasan a ser uno solo.
+    const groups = new Map();
+    for (const board of data.boards) {
+      for (const sprint of board.sprints ?? []) {
+        const key = normalize(sprint.name.trim());
+        const uses = board.tasks.filter((task) => task.sprintId === sprint.id).length;
+        const item = { sprint, board, uses };
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
+      }
+    }
+    const idMap = new Map();
+    const master = [];
+    for (const items of groups.values()) {
+      const chosen = items.find((item) => item.board.id === data.activeId) ?? items.reduce((best, item) => item.uses > best.uses ? item : best);
+      const sprint = { ...chosen.sprint };
+      master.push(sprint);
+      for (const item of items) idMap.set(`${item.board.id}:${item.sprint.id}`, sprint.id);
+    }
+    for (const board of data.boards) {
+      const remap = (id) => id ? idMap.get(`${board.id}:${id}`) ?? id : id;
+      for (const task of board.tasks) task.sprintId = remap(task.sprintId) || "";
+      for (const events of Object.values(board.sprintWork ?? {})) for (const event of events) if (event.sprint) event.sprint = remap(event.sprint);
+    }
+    const activeBoard = data.boards.find((board) => board.id === data.activeId) ?? data.boards[0];
+    data.sprints = master.sort((a, b) => a.start.localeCompare(b.start));
+    data.activeSprintId = activeBoard ? idMap.get(`${activeBoard.id}:${activeBoard.activeSprintId}`) ?? "" : "";
+    data.migrations.globalSprints = true;
+    changed = true;
+  }
+  if (!Array.isArray(data.sprints) || !data.sprints.length) {
+    const sprint = firstSprint(today);
+    data.sprints = [sprint];
+    data.activeSprintId = sprint.id;
+    changed = true;
+  }
+  if (data.activeSprintId !== "" && !data.sprints.some((sprint) => sprint.id === data.activeSprintId)) {
+    const current = data.sprints.find((sprint) => sprint.start <= today && sprint.end >= today) ?? data.sprints.at(-1);
+    data.activeSprintId = current.id;
+    changed = true;
+  }
+  const order = data.sprints.map((sprint) => sprint.id).join();
+  data.sprints.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+  if (data.sprints.map((sprint) => sprint.id).join() !== order) changed = true;
+  const ids = new Set(data.sprints.map((sprint) => sprint.id));
+  const text = JSON.stringify(data.sprints);
+  for (const board of data.boards) {
+    for (const task of board.tasks) {
+      if (task.sprintId && !ids.has(task.sprintId)) {
+        task.sprintId = "";
+        changed = true;
+      }
+    }
+    if (JSON.stringify(board.sprints ?? []) !== text || board.activeSprintId !== data.activeSprintId) changed = true;
+    board.sprints = data.sprints.map((sprint) => ({ ...sprint }));
+    board.activeSprintId = data.activeSprintId;
+  }
+  return changed;
 }
 
 // ---- src/storage.js ----
@@ -3198,6 +3286,7 @@ function commit(update) {
     prepareSprints(next);
     prepareSettings(next);
     update(next);
+    shareSprints(next);
     shareOwners(next);
     prepareSettings(next);
     recordSprintWork(next, now);
@@ -4501,7 +4590,7 @@ function quickCreate(kind, inputs, error, trigger) {
     const stored = next.boards.find((item) => item.id === boardId);
     if (kind === "stage") stored.stages = [...boardStages(stored), { id, name, complete: inputs.complete.checked }];
     if (kind === "owner") stored.owners = [...(stored.owners ?? []), { id, name, email: inputs.email.value.trim(), color: inputs.color.value }];
-    if (kind === "sprint") stored.sprints = [...(stored.sprints ?? []), { id, name, start: inputs.start.value, end: inputs.end.value, goal: "" }];
+    if (kind === "sprint") next.sprints = [...(next.sprints ?? []), { id, name, start: inputs.start.value, end: inputs.end.value, goal: "" }];
     if (kind === "priority") stored.priorities = [...boardPriorities(stored), name];
   })) {
     error.textContent = get("status").textContent;
@@ -5079,13 +5168,13 @@ dashboardForm.addEventListener("submit", (event) => {
   const board = currentBoard();
   const id = draftingSprintFor === board.id ? crypto.randomUUID() : board.activeSprintId || crypto.randomUUID();
   if (!commit((next) => {
-    const stored = next.boards.find((item) => item.id === board.id);
-    stored.sprints ??= [];
-    const index = stored.sprints.findIndex((item) => item.id === id);
+    // Los sprints son comunes a todos los tableros.
+    next.sprints ??= [];
+    const index = next.sprints.findIndex((item) => item.id === id);
     const sprint = { ...period, id };
-    if (index < 0) stored.sprints.push(sprint);
-    else stored.sprints[index] = sprint;
-    stored.activeSprintId = id;
+    if (index < 0) next.sprints.push(sprint);
+    else next.sprints[index] = sprint;
+    next.activeSprintId = id;
   })) {
     error.textContent = get("status").textContent;
     return;
@@ -5102,9 +5191,8 @@ get("new-sprint").addEventListener("click", () => {
   dashboardForm.elements.name.focus();
 });
 get("sprint-picker").addEventListener("change", (event) => {
-  const boardId = currentBoard().id;
   const id = event.target.value;
-  if (commit((next) => { next.boards.find((board) => board.id === boardId).activeSprintId = id; })) {
+  if (commit((next) => { next.activeSprintId = id; })) {
     draftingSprintFor = undefined;
   }
   renderDashboard(currentBoard());
@@ -5580,7 +5668,6 @@ function openSettings() {
   get("settings-error").textContent = "";
   for (const section of settingsForm.querySelectorAll("details")) section.open = section.dataset.settings === "general";
   fillSettingsForm();
-  sprintAdminBoard = workspace.activeId;
   sprintAdminEditing = "";
   renderSprintAdmin(true);
   settingsDialog.showModal();
@@ -5791,13 +5878,9 @@ sidebarHandle.addEventListener("keydown", (event) => {
 });
 
 
-// ---- Configuración general › Sprints: crear y editar los sprints de cada tablero ----
-let sprintAdminBoard = "";
+// ---- Configuración general › Sprints: comunes a todos los tableros ----
 let sprintAdminEditing = "";
 const sprintField = (name) => get("sprint-admin-" + name);
-function sprintAdminTarget() {
-  return workspace.boards.find((board) => board.id === sprintAdminBoard) ?? currentBoard();
-}
 const sprintDay = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short" });
 function sprintRange(sprint) {
   const day = (value) => sprintDay.format(new Date(value + "T00:00:00"));
@@ -5809,32 +5892,40 @@ function fillSprintFields(values) {
   sprintField("end").value = values.end ?? "";
   sprintField("goal").value = values.goal ?? "";
 }
+function sprintTasks(sprintId) {
+  let total = 0;
+  let done = 0;
+  for (const board of workspace.boards) {
+    const stages = boardStages(board);
+    for (const task of board.tasks) {
+      if (task.sprintId !== sprintId) continue;
+      total++;
+      if (stages.find((stage) => stage.id === task.stage)?.complete) done++;
+    }
+  }
+  return { total, done };
+}
 function renderSprintAdmin(resetFields = false) {
-  const board = sprintAdminTarget();
-  sprintAdminBoard = board.id;
-  const picker = sprintField("board");
-  picker.replaceChildren(...workspace.boards.map((item) => new Option(item.name, item.id)));
-  picker.value = board.id;
   const today = localDate(new Date());
-  const stages = boardStages(board);
-  const active = activeSprint(board);
-  const sprints = [...(board.sprints ?? [])].sort((a, b) => b.start.localeCompare(a.start));
+  const active = activeSprint(workspace);
+  const sprints = [...(workspace.sprints ?? [])].sort((a, b) => b.start.localeCompare(a.start));
   const rows = sprints.map((sprint) => {
     const row = element("li", "sprint-admin-item" + (sprint.id === sprintAdminEditing ? " editing" : ""));
-    const tasks = board.tasks.filter((task) => task.sprintId === sprint.id);
-    const done = tasks.filter((task) => stages.find((stage) => stage.id === task.stage)?.complete).length;
-    const state = sprint.id === board.activeSprintId ? ["active", "● Activo"] : sprint.end < today ? ["closed", "Cerrado"] : sprint.start > today ? ["next", "Próximo"] : ["open", "En curso"];
+    const { total, done } = sprintTasks(sprint.id);
+    const state = sprint.id === workspace.activeSprintId ? ["active", "● Activo"] : sprint.end < today ? ["closed", "Cerrado"] : sprint.start > today ? ["next", "Próximo"] : ["open", "En curso"];
     const actions = element("div", "sprint-admin-row-actions");
-    actions.append(button("quiet", "Editar", () => {
+    const edit = button("quiet", "Editar", () => {
       sprintAdminEditing = sprint.id;
       fillSprintFields(sprint);
       renderSprintAdmin();
       sprintField("name").focus();
-    }));
-    if (sprint.id !== board.activeSprintId) {
+    });
+    edit.setAttribute("aria-label", `Editar ${sprint.name}`);
+    actions.append(edit);
+    if (sprint.id !== workspace.activeSprintId) {
       const activate = button("quiet", "Activar", () => {
-        if (commit((next) => { next.boards.find((item) => item.id === board.id).activeSprintId = sprint.id; })) {
-          sprintField("status").textContent = `«${sprint.name}» es ahora el sprint activo de ${board.name}.`;
+        if (commit((next) => { next.activeSprintId = sprint.id; })) {
+          sprintField("status").textContent = `«${sprint.name}» es ahora el sprint activo de todos los tableros.`;
           render();
           renderSprintAdmin();
         }
@@ -5842,33 +5933,28 @@ function renderSprintAdmin(resetFields = false) {
       activate.setAttribute("aria-label", `Activar ${sprint.name}`);
       actions.append(activate);
     }
-    actions.firstChild.setAttribute("aria-label", `Editar ${sprint.name}`);
     const info = element("div", "sprint-admin-info");
-    const title = element("strong", "", sprint.name);
-    info.append(title, element("span", "sprint-state " + state[0], state[1]),
-      element("small", "", `${sprintRange(sprint)} · ${done}/${tasks.length} tareas terminadas`));
+    info.append(element("strong", "", sprint.name), element("span", "sprint-state " + state[0], state[1]),
+      element("small", "", `${sprintRange(sprint)} · ${done}/${total} tareas terminadas`));
     row.append(info, actions);
     return row;
   });
-  if (!rows.length) {
-    rows.push(element("li", "sprint-admin-empty", "Este tablero aún no tiene sprints."));
-  }
+  if (!rows.length) rows.push(element("li", "sprint-admin-empty", "Aún no hay sprints."));
   sprintField("list").replaceChildren(...rows);
   const editing = sprints.find((sprint) => sprint.id === sprintAdminEditing);
   if (!editing) sprintAdminEditing = "";
-  if (resetFields || (!editing && !sprintField("name").value)) fillSprintFields(sprintDraft(board, today));
+  if (resetFields || (!editing && !sprintField("name").value)) fillSprintFields(sprintDraft(workspace, today));
   sprintField("title").textContent = editing ? `Editar «${editing.name}»` : "Nuevo sprint";
   sprintField("save").textContent = editing ? "✓ Guardar cambios" : "＋ Crear sprint";
   sprintField("cancel").hidden = !editing;
-  const open = active ? unfinishedInSprint(board, active.id).length : 0;
+  const open = active ? workspace.boards.reduce((sum, board) => sum + unfinishedInSprint(board, active.id).length, 0) : 0;
   sprintField("move-row").hidden = Boolean(editing) || !active || !open;
-  sprintField("move-text").textContent = active ? `Pasar al nuevo sprint ${open === 1 ? "la tarea no terminada" : `las ${open} tareas no terminadas`} de «${active.name}»` : "";
+  sprintField("move-text").textContent = active ? `Pasar al nuevo sprint ${open === 1 ? "la tarea no terminada" : `las ${open} tareas no terminadas`} de «${active.name}» (todos los tableros)` : "";
   sprintField("activate-row").hidden = Boolean(editing);
 }
 function saveSprintAdmin() {
-  const board = sprintAdminTarget();
   const fields = { name: sprintField("name").value.trim(), start: sprintField("start").value, end: sprintField("end").value, goal: sprintField("goal").value };
-  const problem = sprintProblem(board, fields, sprintAdminEditing);
+  const problem = sprintProblem(workspace, fields, sprintAdminEditing);
   const status = sprintField("status");
   if (problem) {
     status.textContent = problem;
@@ -5879,14 +5965,12 @@ function saveSprintAdmin() {
   const moveOpen = sprintField("move").checked && !sprintField("move-row").hidden;
   const activate = sprintField("activate").checked;
   const ok = commit((next) => {
-    const stored = next.boards.find((item) => item.id === board.id);
     if (editingId) {
-      const sprint = stored.sprints.find((item) => item.id === editingId);
-      Object.assign(sprint, fields);
-      message = `Se guardaron los cambios de «${fields.name}».`;
+      Object.assign(next.sprints.find((item) => item.id === editingId), fields);
+      message = `Se guardaron los cambios de «${fields.name}» en todos los tableros.`;
     } else {
-      const { moved } = createSprint(stored, fields, { moveOpen, activate });
-      message = `Se creó «${fields.name}» (${sprintRange(fields)})${activate ? " como sprint activo" : ""}.` + (moved ? ` ${moved === 1 ? "Se pasó 1 tarea no terminada" : `Se pasaron ${moved} tareas no terminadas`} al nuevo sprint.` : "");
+      const { moved } = createSprint(next, fields, { moveOpen, activate });
+      message = `Se creó «${fields.name}» (${sprintRange(fields)}) para todos los tableros${activate ? ", como sprint activo" : ""}.` + (moved ? ` ${moved === 1 ? "Se pasó 1 tarea no terminada" : `Se pasaron ${moved} tareas no terminadas`} al nuevo sprint.` : "");
     }
   });
   if (!ok) {
@@ -5898,12 +5982,6 @@ function saveSprintAdmin() {
   renderSprintAdmin(true);
   status.textContent = message;
 }
-sprintField("board").addEventListener("change", (event) => {
-  sprintAdminBoard = event.target.value;
-  sprintAdminEditing = "";
-  sprintField("status").textContent = "";
-  renderSprintAdmin(true);
-});
 sprintField("save").addEventListener("click", saveSprintAdmin);
 sprintField("cancel").addEventListener("click", () => {
   sprintAdminEditing = "";
