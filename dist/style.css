@@ -971,3 +971,13 @@ dialog.data-dialog{width:min(100% - 1.5rem,46rem)}
 .sprint-admin-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
 .sprint-admin-fields input{min-width:0;width:100%}
 .settings-dialog [data-settings=sprints]{min-width:0}
+/* Configuración general: sin superposición con el fondo y campos alineados */
+dialog.settings-dialog{width:min(100% - 1.5rem,46rem);background:var(--paper,#fff)}
+dialog.settings-dialog::backdrop{background:#181432c4;backdrop-filter:blur(3px)}
+.settings-dialog .dialog-heading{position:sticky;top:-1rem;z-index:3;background:var(--paper,#fff);padding-block:.4rem;margin-top:-.4rem}
+.settings-dialog .dialog-actions{position:sticky;bottom:-1rem;z-index:3;background:var(--paper,#fff);padding-block:.5rem;margin-bottom:-.5rem;border-top:1px solid var(--line)}
+.settings-dialog .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.5rem;align-items:end}
+.settings-dialog .fields>label{min-width:0}
+.settings-dialog input,.settings-dialog select{min-width:0;max-width:100%}
+.sprint-admin-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;align-items:end}
+@media (max-width:520px){.sprint-admin-fields{grid-template-columns:minmax(0,1fr)}}

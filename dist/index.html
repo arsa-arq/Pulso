@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=1275c6f408">
+  <link rel="stylesheet" href="style.css?v=b87731e44b">
   <script src="app.js?v=8fd7c5babc" defer></script>
 </head>
 <body>
@@ -329,12 +329,13 @@
         <ul id="sprint-admin-list" class="sprint-admin-list" aria-label="Sprints"></ul>
         <fieldset id="sprint-admin-form" class="sprint-admin-form">
           <legend id="sprint-admin-title">Nuevo sprint</legend>
-          <div class="fields sprint-admin-fields">
+          <div class="sprint-admin-fields">
             <label>Semana (elige un día)<input id="sprint-admin-start" type="date"></label>
+            <label>Termina<input id="sprint-admin-end" type="date" readonly></label>
             <label>Nombre<input id="sprint-admin-name" maxlength="60" readonly></label>
-            <label>Fin<input id="sprint-admin-end" type="date" readonly></label>
-            <label>Meta de tareas (por defecto 75 % de las no terminadas)<input id="sprint-admin-goal" type="number" min="1" max="999999" step="1" placeholder="Opcional"></label>
+            <label>Meta de tareas<input id="sprint-admin-goal" type="number" min="1" max="999999" step="1" placeholder="Opcional" aria-describedby="sprint-admin-goal-hint"></label>
           </div>
+          <small id="sprint-admin-goal-hint" class="field-hint">La meta propuesta es el 75 % (hacia arriba) de las tareas no terminadas que llegarían al sprint.</small>
           <p id="sprint-admin-move-text" class="field-hint"></p>
           <div class="sprint-admin-actions">
             <button type="button" id="sprint-admin-save" class="accent-button">＋ Crear sprint</button>
@@ -346,8 +347,8 @@
       <details class="board-settings" data-settings="appearance">
         <summary>3. Apariencia</summary>
         <div class="fields">
-          <label>Menú lateral desplegado<input type="color" name="sidebarColor"></label>
-          <label>Menú lateral oculto (barra de iconos)<input type="color" name="railColor"></label>
+          <label>Color del menú lateral<input type="color" name="sidebarColor"></label>
+          <label>Color de la barra de iconos<input type="color" name="railColor"></label>
         </div>
         <div class="color-preview" aria-hidden="true"><span id="preview-sidebar">Menú desplegado</span><span id="preview-rail">⚙︎ ▤ ↓</span></div>
         <div id="font-settings">
