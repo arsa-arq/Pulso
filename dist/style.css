@@ -780,3 +780,18 @@ dialog.data-dialog{width:min(100% - 1.5rem,46rem)}
 .drive-steps{margin:.4rem 0;padding-left:1.2rem;display:grid;gap:.3rem;font-size:.8125rem}
 #data-error:empty{display:none}
 #data-error{margin:0;color:#a3243b;font-weight:600}
+
+/* Tipo de tarea (Épica / Entrega) y Depende de */
+.kind-picker,.depends-picker{margin:0;padding:0;border:0;display:grid;gap:.3rem;min-width:0}
+.kind-picker{grid-template-columns:repeat(auto-fit,minmax(10rem,1fr))}
+.kind-picker legend,.depends-picker legend{padding:0;margin-bottom:.25rem;font-size:.8125rem;font-weight:650}
+.kind-picker small{font-weight:400;color:var(--muted)}
+.depends-list .owner-chip{max-width:100%}
+.depends-list .owner-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.depends-list .owner-chip[hidden]{display:none!important}
+.task-section.section-off>summary{color:var(--muted)}
+.task-section.section-off>.section-body{opacity:.5}
+.section-off-hint{font-weight:500;font-size:.75rem;color:#9a4a00;margin-inline-start:auto}
+.badge-kind{background:#efecff;color:#3d2c9a}
+.kind-picker legend small{font-weight:400}
+.task-section>summary{flex-wrap:wrap}

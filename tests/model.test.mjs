@@ -4,7 +4,7 @@ import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
   subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife,
-  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard
+  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -417,4 +417,16 @@ test("mover una tarea con sus subtareas a otro tablero", () => {
   assert.equal(s.stage, "b2", "la subtarea conserva el estado por nombre");
   assert.equal(s.history.at(-1).finished, undefined, "no se cuenta como terminada dos veces");
   assert.throws(() => moveTaskToBoard(data, "B", "s", "A", "a1"));
+});
+
+test("tipo de tarea, épica y puntos Fibonacci", () => {
+  const board = { tasks: [{ id: "e", title: "Épica A" }, { id: "s", title: "Sub", parentId: "e" }, { id: "d", title: "Entrega", checklist: [{ id: "c", text: "x", done: false }] }, { id: "n", title: "Nada", epic: "Viejo" }] };
+  assert.equal(taskKind(board, board.tasks[0]), "epic", "con subtareas se considera épica");
+  assert.equal(taskKind(board, board.tasks[2]), "delivery", "con lista de chequeo se considera entrega");
+  assert.equal(taskKind(board, { ...board.tasks[0], kind: "" }), "", "el tipo guardado manda");
+  assert.equal(epicName(board, board.tasks[1]), "Épica A");
+  assert.equal(epicName(board, board.tasks[0]), "Épica A");
+  assert.equal(epicName(board, board.tasks[3]), "Viejo");
+  assert.deepEqual(storyPoints, [0, 1, 2, 3, 5, 8, 13, 21]);
+  assert.ok(storyPoints.every((value) => value <= 30));
 });

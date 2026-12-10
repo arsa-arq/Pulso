@@ -26,6 +26,8 @@ En el formulario de la tarea, el botón **＋** junto a Estado, Responsable, Spr
 
 El editor de tareas usa todo el ancho de la pantalla en tres columnas, con el título y los botones (Guardar, Mover, Eliminar, Gmail) siempre visibles. Está dividido en secciones que se pliegan con un clic: General, Planificación, Responsables y bloqueo, Relaciones, Subtareas y Lista de chequeo. Pulso recuerda en este navegador qué secciones dejaste abiertas.
 
+**Relaciones.** Las casillas **Épica** y **Entrega** definen el tipo de tarea (solo una a la vez): Épica activa la sección Subtareas y Entrega activa la Lista de chequeo; la otra queda inactiva (sus datos se conservan). Las tareas anteriores toman el tipo según lo que ya tenían. **Depende de** permite marcar varias tareas a la vez con casillas (con buscador si hay muchas). Los **puntos de historia** se eligen de la serie de Fibonacci: 0, 1, 2, 3, 5, 8, 13 y 21.
+
 **Subtareas.** En la sección Subtareas escribe un título y pulsa Enter o **＋ Añadir subtarea**. Cada subtarea es una tarea completa (estado, sprint, fechas, prioridad, responsable, dependencias y su propia lista de chequeo) anidada a la principal; hereda el sprint, el responsable y la épica. Púlsala para editarla y usa el enlace «Subtarea de …» para volver; los cambios pendientes se guardan al cambiar de tarea. En el tablero solo se ven las tareas principales, con el avance «↳ 2/3»; en el menú lateral y en el Gantt las subtareas aparecen debajo de su tarea. Al eliminar una tarea principal también se eliminan sus subtareas.
 
 **Lista de chequeo.** Añade elementos con Enter, márcalos, edita su texto o quítalos con ×. La barra muestra el avance, que también aparece en la tarjeta («☑ 1/4») y en el correo de estado. Se guarda al guardar la tarea.

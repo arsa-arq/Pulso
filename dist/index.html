@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=c4ed2242c7">
-  <script src="app.js?v=40842e7ac0" defer></script>
+  <link rel="stylesheet" href="style.css?v=b3306397d0">
+  <script src="app.js?v=fe33348c12" defer></script>
 </head>
 <body>
   <header class="top">
@@ -187,7 +187,7 @@
               <p id="task-life" class="life-hint"></p>
               <div class="fields">
                 <div class="pick"><label>Prioridad<select name="priority"></select></label><button type="button" class="quiet add-option" data-create="priority" aria-label="Crear prioridad" title="Crear prioridad">＋</button></div>
-                <label>Puntos de historia<input name="points" type="number" min="0" max="99999" step="0.5"></label>
+                <label>Puntos (Fibonacci)<select name="points"></select></label>
               </div>
             </div>
           </details>
@@ -202,17 +202,27 @@
               </div>
             </div>
           </details>
-          <details class="task-section" data-section="relations">
+          <details class="task-section" data-section="relations" open>
             <summary>Relaciones <span id="relations-count" class="section-count"></span></summary>
             <div class="section-body">
-              <label>Épica o entrega<input name="epic" maxlength="80"></label>
-              <label>Depende de<select name="dependsOn" multiple size="4" aria-describedby="depends-hint"></select><small id="depends-hint" class="field-hint"></small></label>
+              <input type="hidden" name="epic">
+              <fieldset class="kind-picker">
+                <legend>Tipo de tarea <small class="field-hint">Épica activa Subtareas · Entrega activa Lista de chequeo</small></legend>
+                <label class="owner-chip"><input type="checkbox" name="kindEpic" id="kind-epic"> Épica</label>
+                <label class="owner-chip"><input type="checkbox" name="kindDelivery" id="kind-delivery"> Entrega</label>
+              </fieldset>
+              <fieldset class="depends-picker" aria-describedby="depends-hint">
+                <legend>Depende de <span id="depends-count" class="section-count"></span></legend>
+                <input id="depends-filter" type="search" placeholder="Buscar tarea…" aria-label="Buscar tarea en Depende de" hidden>
+                <div id="depends-list" class="owner-chips depends-list"></div>
+                <small id="depends-hint" class="field-hint"></small>
+              </fieldset>
             </div>
           </details>
           </div>
           <div class="task-col task-col-lists">
           <details class="task-section" data-section="subtasks" id="subtasks-section" open>
-            <summary>Subtareas <span id="subtasks-count" class="section-count"></span></summary>
+            <summary>Subtareas <span id="subtasks-count" class="section-count"></span> <small id="subtasks-off" class="section-off-hint" hidden>Marca Épica para activarla</small></summary>
             <div class="section-body">
               <ul id="subtask-list" class="subtask-list"></ul>
               <div class="inline-add">
@@ -223,7 +233,7 @@
             </div>
           </details>
           <details class="task-section" data-section="checklist" open>
-            <summary>Lista de chequeo <span id="checklist-count" class="section-count"></span></summary>
+            <summary>Lista de chequeo <span id="checklist-count" class="section-count"></span> <small id="checklist-off" class="section-off-hint" hidden>Marca Entrega para activarla</small></summary>
             <div class="section-body">
               <div class="checklist-progress" aria-hidden="true"><span id="checklist-bar"></span></div>
               <ul id="checklist" class="checklist"></ul>

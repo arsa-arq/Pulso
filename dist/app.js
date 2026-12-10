@@ -789,6 +789,29 @@ function moveTaskToBoard(data, fromId, taskId, toId, stageId) {
   return moved.length;
 }
 
+// Puntos de historia: serie de Fibonacci hasta 21 (la siguiente, 34, supera 30).
+const storyPoints = [0, 1, 2, 3, 5, 8, 13, 21];
+
+// Tipo de tarea: «epic» activa las subtareas y «delivery» la lista de chequeo.
+// Las tareas guardadas antes de esta opción toman el tipo según lo que ya tienen.
+function taskKind(board, task) {
+  if (!task) return "";
+  if (task.kind === "epic" || task.kind === "delivery" || task.kind === "") return task.kind;
+  if (!task.parentId && board?.tasks?.some((item) => item.parentId === task.id)) return "epic";
+  if (task.checklist?.length) return "delivery";
+  return "";
+}
+
+const kindLabels = { epic: "Épica", delivery: "Entrega" };
+
+// Nombre para agrupar por épica: la épica misma, la épica de una subtarea o el texto antiguo.
+function epicName(board, task) {
+  const parent = task.parentId && board?.tasks?.find((item) => item.id === task.parentId);
+  if (parent) return parent.title;
+  if (taskKind(board, task) === "epic") return task.title;
+  return task.epic || "";
+}
+
 // ---- src/storage.js ----
 // Almacenamiento: IndexedDB con respaldo en localStorage.
 
@@ -1213,7 +1236,7 @@ function renderGantt(board, { openTask, reschedule, calendar }) {
   scroller.append(head, body);
 
   const groupKey = (item) => ganttView.group === "owner" ? (taskOwners(item.task).join(", ") || "Sin responsable")
-    : ganttView.group === "epic" ? (item.task.epic || "Sin épica")
+    : ganttView.group === "epic" ? (epicName(board, item.task) || "Sin épica")
       : ganttView.group === "stage" ? (item.stage?.name ?? "Sin estado") : "";
   const groups = new Map();
   for (const item of items) {
@@ -2008,7 +2031,9 @@ function card(task, stage, today, stageTasks) {
     meta.append(description);
   }
   if (task.points !== "" && task.points != null) meta.append(element("span", "badge", task.points + " pts"));
-  if (task.epic) meta.append(element("span", "badge badge-epic", task.epic));
+  const kind = taskKind(board, task);
+  if (kind) meta.append(element("span", "badge badge-kind", kindLabels[kind]));
+  else if (task.epic) meta.append(element("span", "badge badge-epic", task.epic));
   const lifeInfo = appSettings().alerts.showLife !== false && state !== "done" ? taskLife(board, task, today) : null;
   if (lifeInfo?.margin != null) {
     const late = lifeInfo.margin < 0;
@@ -2634,12 +2659,15 @@ function openTask(stage, task) {
   const sprints = currentBoard().sprints ?? [];
   taskForm.elements.sprintId.replaceChildren(new Option("Sin sprint", ""), ...sprints.map((sprint) => new Option(sprint.name, sprint.id)));
   taskForm.elements.sprintId.value = task ? task.sprintId ?? "" : defaultSprintFor(currentBoard());
-  const options = dependencyOptions(currentBoard(), task?.id);
-  const picker = taskForm.elements.dependsOn;
-  picker.replaceChildren(...options.map((item) => new Option(item.title, item.id, false, Boolean(task?.dependsOn?.includes(item.id)))));
-  picker.disabled = !options.length;
-  get("depends-hint").textContent = options.length ? "Ctrl o Mayús + clic para elegir varias. La tarea debería empezar cuando terminen estas." : "No hay otras tareas en el tablero.";
-  for (const field of ["blocked", "points", "epic"]) taskForm.elements[field].value = task?.[field] ?? "";
+  renderDependsOn(dependencyOptions(currentBoard(), task?.id), task?.dependsOn ?? []);
+  populatePoints(task?.points ?? "");
+  for (const field of ["blocked", "epic"]) taskForm.elements[field].value = task?.[field] ?? "";
+  const kind = taskKind(currentBoard(), task);
+  taskForm.elements.kindEpic.checked = kind === "epic";
+  taskForm.elements.kindDelivery.checked = kind === "delivery";
+  taskForm.elements.kindEpic.disabled = Boolean(task?.parentId);
+  taskForm.elements.kindEpic.closest("label").title = task?.parentId ? "Una subtarea no puede ser épica" : "";
+  updateRelationsCount();
   refreshTaskOwners(currentBoard(), taskOwners(task));
   updateStatusEmail();
   renderChecklist();
@@ -2691,8 +2719,8 @@ function editingStoredTask() {
 }
 
 function taskSnapshot() {
-  const values = [...new FormData(taskForm)].filter(([key]) => key !== "dependsOn");
-  return JSON.stringify([values, [...taskForm.elements.dependsOn.selectedOptions].map((option) => option.value), cleanChecklist(checklistDraft)]);
+  const values = [...new FormData(taskForm)];
+  return JSON.stringify([values, cleanChecklist(checklistDraft)]);
 }
 
 function taskChanged() {
@@ -2725,12 +2753,70 @@ function updateTaskLife() {
 }
 taskForm.elements.due.addEventListener("input", updateTaskLife);
 
-function updateRelationsCount() {
-  const count = taskForm.elements.dependsOn.selectedOptions.length + (taskForm.elements.epic.value.trim() ? 1 : 0);
-  get("relations-count").textContent = count ? `(${count})` : "";
+function selectedDepends() {
+  return [...get("depends-list").querySelectorAll("input:checked")].map((input) => input.value);
 }
-taskForm.elements.dependsOn.addEventListener("change", updateRelationsCount);
-taskForm.elements.epic.addEventListener("input", updateRelationsCount);
+
+function renderDependsOn(options, selected) {
+  const chosen = new Set(selected);
+  const list = get("depends-list");
+  list.replaceChildren(...options.map((item) => {
+    const label = element("label", "owner-chip");
+    const input = element("input");
+    input.type = "checkbox";
+    input.name = "dependsOn";
+    input.value = item.id;
+    input.checked = chosen.has(item.id);
+    label.append(input, element("span", "", item.title));
+    label.title = item.title;
+    return label;
+  }));
+  const filter = get("depends-filter");
+  filter.value = "";
+  filter.hidden = options.length < 8;
+  get("depends-hint").textContent = options.length ? "Marca todas las tareas que deben terminar antes de empezar esta." : "No hay otras tareas en el tablero.";
+  updateRelationsCount();
+}
+
+function populatePoints(current) {
+  const picker = taskForm.elements.points;
+  const value = current === null || current === undefined ? "" : String(current);
+  const options = [new Option("Sin puntos", ""), ...storyPoints.map((point) => new Option(String(point), String(point)))];
+  if (value && !storyPoints.map(String).includes(value)) options.push(new Option(value + " (valor anterior)", value));
+  picker.replaceChildren(...options);
+  picker.value = value;
+}
+
+function updateRelationsCount() {
+  const depends = selectedDepends().length;
+  get("depends-count").textContent = depends ? `(${depends})` : "";
+  const kind = taskForm.elements.kindEpic.checked ? 1 : taskForm.elements.kindDelivery.checked ? 1 : 0;
+  get("relations-count").textContent = depends + kind ? `(${depends + kind})` : "";
+  updateKindSections();
+}
+
+function updateKindSections() {
+  const epic = taskForm.elements.kindEpic.checked;
+  const delivery = taskForm.elements.kindDelivery.checked;
+  for (const [id, active, hint] of [["subtasks-section", epic, "subtasks-off"], [null, delivery, "checklist-off"]]) {
+    const section = id ? get(id) : taskForm.querySelector('[data-section="checklist"]');
+    section.classList.toggle("section-off", !active);
+    section.querySelector(".section-body").inert = !active;
+    get(hint).hidden = active;
+  }
+}
+
+get("depends-list").addEventListener("change", updateRelationsCount);
+get("depends-filter").addEventListener("input", (event) => {
+  const query = normalize(event.target.value.trim());
+  for (const label of get("depends-list").children) label.hidden = Boolean(query) && !normalize(label.textContent).includes(query);
+});
+for (const [name, other] of [["kindEpic", "kindDelivery"], ["kindDelivery", "kindEpic"]]) {
+  taskForm.elements[name].addEventListener("change", (event) => {
+    if (event.target.checked) taskForm.elements[other].checked = false;
+    updateRelationsCount();
+  });
+}
 
 // Lista de chequeo: se edita como borrador y se guarda con la tarea.
 let checklistDraft = [];
@@ -3068,9 +3154,13 @@ function saveTask(event, { stay = false } = {}) {
   }
   const { boardId, taskId, initialOwners } = editingTask;
   delete values.owners;
+  delete values.dependsOn;
+  const kind = values.kindEpic ? "epic" : values.kindDelivery ? "delivery" : "";
+  delete values.kindEpic;
+  delete values.kindDelivery;
   const chosenOwners = taskOwners({ owners: selectedOwners() });
   const task = { ...values, title, description: values.description.trim(), id: taskId ?? crypto.randomUUID(),
-    dependsOn: [...taskForm.elements.dependsOn.selectedOptions].map((option) => option.value), checklist: cleanChecklist(checklistDraft) };
+    kind, dependsOn: selectedDepends(), checklist: cleanChecklist(checklistDraft) };
   for (const field of ["blocked", "epic"]) task[field] = task[field].trim();
   if (!commit((next) => {
     const board = next.boards.find((item) => item.id === boardId);

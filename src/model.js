@@ -765,3 +765,26 @@ export function moveTaskToBoard(data, fromId, taskId, toId, stageId) {
   }
   return moved.length;
 }
+
+// Puntos de historia: serie de Fibonacci hasta 21 (la siguiente, 34, supera 30).
+export const storyPoints = [0, 1, 2, 3, 5, 8, 13, 21];
+
+// Tipo de tarea: «epic» activa las subtareas y «delivery» la lista de chequeo.
+// Las tareas guardadas antes de esta opción toman el tipo según lo que ya tienen.
+export function taskKind(board, task) {
+  if (!task) return "";
+  if (task.kind === "epic" || task.kind === "delivery" || task.kind === "") return task.kind;
+  if (!task.parentId && board?.tasks?.some((item) => item.parentId === task.id)) return "epic";
+  if (task.checklist?.length) return "delivery";
+  return "";
+}
+
+export const kindLabels = { epic: "Épica", delivery: "Entrega" };
+
+// Nombre para agrupar por épica: la épica misma, la épica de una subtarea o el texto antiguo.
+export function epicName(board, task) {
+  const parent = task.parentId && board?.tasks?.find((item) => item.id === task.parentId);
+  if (parent) return parent.title;
+  if (taskKind(board, task) === "epic") return task.title;
+  return task.epic || "";
+}

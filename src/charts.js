@@ -1,7 +1,7 @@
 // Vistas del dashboard: burndown, burnup, CFD, roadmap y Gantt.
 import { get, element, button } from "./dom.js";
 import {
-  boardStages, daysBetween, isWorkingDay, dependencyLinks, durationNumber, initials, localDate, nestedOrder, normalize, taskOwners, parentTask, shiftDate, sprintTimeline, statusLabels, taskProgress, taskStatus
+  boardStages, daysBetween, isWorkingDay, dependencyLinks, durationNumber, initials, localDate, nestedOrder, normalize, taskOwners, epicName, parentTask, shiftDate, sprintTimeline, statusLabels, taskProgress, taskStatus
 } from "./model.js";
 
 const chartColors = ["#6346ca", "#087c71", "#b05b14", "#216bbb", "#bd4576", "#617d22", "#7052a0"];
@@ -375,7 +375,7 @@ export function renderGantt(board, { openTask, reschedule, calendar }) {
   scroller.append(head, body);
 
   const groupKey = (item) => ganttView.group === "owner" ? (taskOwners(item.task).join(", ") || "Sin responsable")
-    : ganttView.group === "epic" ? (item.task.epic || "Sin épica")
+    : ganttView.group === "epic" ? (epicName(board, item.task) || "Sin épica")
       : ganttView.group === "stage" ? (item.stage?.name ?? "Sin estado") : "";
   const groups = new Map();
   for (const item of items) {
