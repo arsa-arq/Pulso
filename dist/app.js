@@ -154,12 +154,25 @@ function validateWorkspace(data) {
   return data;
 }
 
+function assignUnsprintedToWeekOne(data) {
+  data.migrations ??= {};
+  if (data.migrations.weekOneAssigned) return false;
+  for (const board of data.boards) {
+    const week = board.sprints?.find((sprint) => sprint.name === "Semana 1");
+    if (!week) continue;
+    for (const task of board.tasks) if (!task.sprintId) task.sprintId = week.id;
+  }
+  data.migrations.weekOneAssigned = true;
+  return true;
+}
+
 function prepareWorkspace(data, now = new Date().toISOString()) {
   const sprintsMigrated = prepareSprints(data);
   const firstSprintAdded = ensureFirstSprint(data, localDate(new Date(now)));
+  const weekOneAssigned = assignUnsprintedToWeekOne(data);
   const tasksObserved = observeHistory(data, now);
   const scopeObserved = recordSprintWork(data, now);
-  return sprintsMigrated || firstSprintAdded || tasksObserved || scopeObserved;
+  return sprintsMigrated || firstSprintAdded || weekOneAssigned || tasksObserved || scopeObserved;
 }
 
 function normalize(value) {

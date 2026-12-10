@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
-  prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
+  prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -239,4 +239,16 @@ test("dependencyLinks detecta conflictos de fechas y pendingPredecessors las pen
   const links = dependencyLinks(board);
   assert.deepEqual(links.map((link) => `${link.from.id}>${link.to.id}:${link.conflict}`), ["a>b:true", "a>c:false", "d>e:false", "a>e:false"]);
   assert.deepEqual(pendingPredecessors(board, board.tasks[4]).map((task) => task.id), ["a"]);
+});
+
+test("assignUnsprintedToWeekOne pasa a Semana 1 las tareas sin sprint una sola vez", () => {
+  const data = { boards: [
+    { id: "a", sprints: [{ id: "w1", name: "Semana 1" }], tasks: [{ id: "1" }, { id: "2", sprintId: "otro" }] },
+    { id: "b", sprints: [{ id: "s", name: "Sprint inicial" }], tasks: [{ id: "3" }] }
+  ] };
+  assert.equal(assignUnsprintedToWeekOne(data), true);
+  assert.deepEqual(data.boards.flatMap((board) => board.tasks.map((task) => task.sprintId)), ["w1", "otro", undefined]);
+  data.boards[0].tasks.push({ id: "4" });
+  assert.equal(assignUnsprintedToWeekOne(data), false);
+  assert.equal(data.boards[0].tasks[2].sprintId, undefined, "no vuelve a reasignar tareas nuevas sin sprint");
 });
