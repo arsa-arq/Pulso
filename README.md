@@ -90,7 +90,7 @@ Los datos siguen guardándose en el navegador de cada persona (no hay servidor n
 - `src/storage.js`: IndexedDB con respaldo en `localStorage`.
 - `src/dom.js`: utilidades para crear elementos.
 - `src/icons.js`: galería de iconos de Lucide (con su licencia ISC).
-- `dist/`: lo que abre el navegador (`index.html`, `style.css` y `app.js`). `app.js` se genera a partir de `src/` con `npm run build` y no se edita a mano.
+- `dist/`: lo que abre el navegador (`index.html`, `style.css` y `app.js`). `app.js` se genera a partir de `src/` con `npm run build` y no se edita a mano. El build añade a `index.html` una versión (`app.js?v=…`, `style.css?v=…`) para que el navegador cargue siempre los archivos nuevos.
 - `tests/`: pruebas del modelo. Ejecuta `npm test` (Node 20 o superior, sin dependencias).
 
 `npm start` genera `dist/app.js` y arranca el servidor. Si cambias `server.mjs`, detén el servidor con Ctrl+C antes de volver a arrancarlo.
