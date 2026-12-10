@@ -154,6 +154,28 @@ export function prepareWorkspace(data, now = new Date().toISOString()) {
   return ownersShared || settingsPrepared || sprintsMigrated || firstSprintAdded || weekOneAssigned || tasksObserved || scopeObserved;
 }
 
+export function taskOwners(task) {
+  const list = Array.isArray(task?.owners) ? task.owners : task?.owner ? [task.owner] : [];
+  const seen = new Set();
+  return list.map((name) => String(name ?? "").trim()).filter((name) => {
+    const key = normalize(name);
+    if (!name || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// Varios responsables: owners es la lista; owner guarda el primero para datos y copias antiguas.
+export function setTaskOwners(task, names) {
+  task.owners = taskOwners({ owners: names });
+  task.owner = task.owners[0] ?? "";
+  return task;
+}
+
+export function ownerNames(names) {
+  return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " y " + names.at(-1);
+}
+
 export function normalize(value) {
   return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 }
@@ -267,7 +289,8 @@ export function stageDelays(board, today, now = Date.now()) {
 
 export function statusEmail(board, task, today) {
   const stage = boardStages(board).find((item) => item.id === task.stage);
-  const owner = board.owners?.find((item) => normalize(item.name) === normalize(task.owner || ""));
+  const names = taskOwners(task);
+  const profiles = names.map((name) => board.owners?.find((item) => normalize(item.name) === normalize(name)));
   const sprint = board.sprints?.find((item) => item.id === task.sprintId);
   const day = (value) => value ? dateFormat.format(new Date(value + "T00:00:00")) : "";
   const overdue = !stage?.complete && task.due && task.due < today;
@@ -285,7 +308,7 @@ export function statusEmail(board, task, today) {
     subtaskProgress(board, task.id).total && `- Subtareas terminadas: ${subtaskProgress(board, task.id).done} de ${subtaskProgress(board, task.id).total}`,
     checklistProgress(task).total && `- Lista de chequeo: ${checklistProgress(task).done} de ${checklistProgress(task).total}`
   ].filter(Boolean);
-  const name = owner?.name || task.owner;
+  const name = ownerNames(names.map((item, index) => profiles[index]?.name || item));
   const lines = [
     name ? `Hola ${name},` : "Hola,",
     "",
@@ -297,7 +320,7 @@ export function statusEmail(board, task, today) {
     "Enviado desde Pulso."
   ];
   return {
-    to: owner?.email ?? "",
+    to: profiles.map((profile) => profile?.email).filter(Boolean).join(","),
     subject: `Estado de la tarea: ${task.title} · ${stage?.name ?? "Sin estado"}`,
     body: lines.join("\n")
   };
@@ -324,8 +347,8 @@ export function dueState(task, stage, today, soonDays = 2) {
 
 export function matchesFilters(task, stage, filters, today) {
   if (filters.search && !normalize(`${task.title} ${task.description ?? ""} ${task.epic ?? ""}`).includes(filters.search)) return false;
-  if (filters.owner === "-" && task.owner) return false;
-  if (filters.owner && filters.owner !== "-" && normalize(task.owner || "") !== filters.owner) return false;
+  if (filters.owner === "-" && taskOwners(task).length) return false;
+  if (filters.owner && filters.owner !== "-" && !taskOwners(task).some((name) => normalize(name) === filters.owner)) return false;
   if (filters.priority === "-" && task.priority) return false;
   if (filters.priority && filters.priority !== "-" && task.priority !== filters.priority) return false;
   if (filters.attention && !taskNeedsAttention(task, stage, today)) return false;
@@ -368,12 +391,13 @@ export function dashboardSummary(board, sprint, today) {
     }
     if (status === "late") summary.late++;
     if (status === "blocked") summary.blocked++;
-    const name = task.owner || "Sin responsable";
-    const owner = summary.owners.get(normalize(name)) ?? { name, active: 0, late: 0, done: 0 };
-    if (status === "done") owner.done++;
-    else owner.active++;
-    if (status === "late") owner.late++;
-    summary.owners.set(normalize(name), owner);
+    for (const name of taskOwners(task).length ? taskOwners(task) : ["Sin responsable"]) {
+      const owner = summary.owners.get(normalize(name)) ?? { name, active: 0, late: 0, done: 0 };
+      if (status === "done") owner.done++;
+      else owner.active++;
+      if (status === "late") owner.late++;
+      summary.owners.set(normalize(name), owner);
+    }
   }
   summary.percent = summary.total ? Math.round(summary.done / summary.total * 100) : 0;
   return summary;
@@ -527,7 +551,7 @@ export function managementReport(data, today) {
     const open = (task) => !stageOf(task)?.complete;
     const overdue = activities.filter((task) => open(task) && task.due && task.due < today).length;
     const blocks = board.tasks.filter((task) => open(task) && String(task.blocked ?? "").trim()).map((task) => ({
-      id: task.id, title: task.title, reason: task.blocked.trim(), owner: task.owner || "", stage: stageOf(task)?.name ?? "Sin estado",
+      id: task.id, title: task.title, reason: task.blocked.trim(), owner: taskOwners(task).join(", "), stage: stageOf(task)?.name ?? "Sin estado",
       due: task.due || "", parent: parentTask(board, task)?.title ?? ""
     }));
     const total = activities.length;

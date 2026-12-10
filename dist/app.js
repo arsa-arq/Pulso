@@ -177,6 +177,28 @@ function prepareWorkspace(data, now = new Date().toISOString()) {
   return ownersShared || settingsPrepared || sprintsMigrated || firstSprintAdded || weekOneAssigned || tasksObserved || scopeObserved;
 }
 
+function taskOwners(task) {
+  const list = Array.isArray(task?.owners) ? task.owners : task?.owner ? [task.owner] : [];
+  const seen = new Set();
+  return list.map((name) => String(name ?? "").trim()).filter((name) => {
+    const key = normalize(name);
+    if (!name || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// Varios responsables: owners es la lista; owner guarda el primero para datos y copias antiguas.
+function setTaskOwners(task, names) {
+  task.owners = taskOwners({ owners: names });
+  task.owner = task.owners[0] ?? "";
+  return task;
+}
+
+function ownerNames(names) {
+  return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " y " + names.at(-1);
+}
+
 function normalize(value) {
   return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 }
@@ -290,7 +312,8 @@ function stageDelays(board, today, now = Date.now()) {
 
 function statusEmail(board, task, today) {
   const stage = boardStages(board).find((item) => item.id === task.stage);
-  const owner = board.owners?.find((item) => normalize(item.name) === normalize(task.owner || ""));
+  const names = taskOwners(task);
+  const profiles = names.map((name) => board.owners?.find((item) => normalize(item.name) === normalize(name)));
   const sprint = board.sprints?.find((item) => item.id === task.sprintId);
   const day = (value) => value ? dateFormat.format(new Date(value + "T00:00:00")) : "";
   const overdue = !stage?.complete && task.due && task.due < today;
@@ -308,7 +331,7 @@ function statusEmail(board, task, today) {
     subtaskProgress(board, task.id).total && `- Subtareas terminadas: ${subtaskProgress(board, task.id).done} de ${subtaskProgress(board, task.id).total}`,
     checklistProgress(task).total && `- Lista de chequeo: ${checklistProgress(task).done} de ${checklistProgress(task).total}`
   ].filter(Boolean);
-  const name = owner?.name || task.owner;
+  const name = ownerNames(names.map((item, index) => profiles[index]?.name || item));
   const lines = [
     name ? `Hola ${name},` : "Hola,",
     "",
@@ -320,7 +343,7 @@ function statusEmail(board, task, today) {
     "Enviado desde Pulso."
   ];
   return {
-    to: owner?.email ?? "",
+    to: profiles.map((profile) => profile?.email).filter(Boolean).join(","),
     subject: `Estado de la tarea: ${task.title} · ${stage?.name ?? "Sin estado"}`,
     body: lines.join("\n")
   };
@@ -347,8 +370,8 @@ function dueState(task, stage, today, soonDays = 2) {
 
 function matchesFilters(task, stage, filters, today) {
   if (filters.search && !normalize(`${task.title} ${task.description ?? ""} ${task.epic ?? ""}`).includes(filters.search)) return false;
-  if (filters.owner === "-" && task.owner) return false;
-  if (filters.owner && filters.owner !== "-" && normalize(task.owner || "") !== filters.owner) return false;
+  if (filters.owner === "-" && taskOwners(task).length) return false;
+  if (filters.owner && filters.owner !== "-" && !taskOwners(task).some((name) => normalize(name) === filters.owner)) return false;
   if (filters.priority === "-" && task.priority) return false;
   if (filters.priority && filters.priority !== "-" && task.priority !== filters.priority) return false;
   if (filters.attention && !taskNeedsAttention(task, stage, today)) return false;
@@ -391,12 +414,13 @@ function dashboardSummary(board, sprint, today) {
     }
     if (status === "late") summary.late++;
     if (status === "blocked") summary.blocked++;
-    const name = task.owner || "Sin responsable";
-    const owner = summary.owners.get(normalize(name)) ?? { name, active: 0, late: 0, done: 0 };
-    if (status === "done") owner.done++;
-    else owner.active++;
-    if (status === "late") owner.late++;
-    summary.owners.set(normalize(name), owner);
+    for (const name of taskOwners(task).length ? taskOwners(task) : ["Sin responsable"]) {
+      const owner = summary.owners.get(normalize(name)) ?? { name, active: 0, late: 0, done: 0 };
+      if (status === "done") owner.done++;
+      else owner.active++;
+      if (status === "late") owner.late++;
+      summary.owners.set(normalize(name), owner);
+    }
   }
   summary.percent = summary.total ? Math.round(summary.done / summary.total * 100) : 0;
   return summary;
@@ -550,7 +574,7 @@ function managementReport(data, today) {
     const open = (task) => !stageOf(task)?.complete;
     const overdue = activities.filter((task) => open(task) && task.due && task.due < today).length;
     const blocks = board.tasks.filter((task) => open(task) && String(task.blocked ?? "").trim()).map((task) => ({
-      id: task.id, title: task.title, reason: task.blocked.trim(), owner: task.owner || "", stage: stageOf(task)?.name ?? "Sin estado",
+      id: task.id, title: task.title, reason: task.blocked.trim(), owner: taskOwners(task).join(", "), stage: stageOf(task)?.name ?? "Sin estado",
       due: task.due || "", parent: parentTask(board, task)?.title ?? ""
     }));
     const total = activities.length;
@@ -1040,7 +1064,7 @@ function renderGantt(board, { openTask, reschedule, calendar }) {
     refresh("#gantt-group");
   });
   groupLabel.append(groupPicker);
-  const owners = new Map(board.tasks.map((task) => [normalize(task.owner || ""), task.owner || "Sin responsable"]));
+  const owners = new Map(board.tasks.flatMap((task) => taskOwners(task).length ? taskOwners(task).map((name) => [normalize(name), name]) : [["", "Sin responsable"]]));
   const ownerLabel = element("label", "gx-field", "Responsable");
   const ownerPicker = element("select");
   ownerPicker.id = "gantt-owner";
@@ -1076,7 +1100,7 @@ function renderGantt(board, { openTask, reschedule, calendar }) {
   const items = [];
   for (const task of board.tasks) {
     const stage = stageById.get(task.stage);
-    if (ganttView.owner && ganttView.owner !== ":" + normalize(task.owner || "")) continue;
+    if (ganttView.owner && !(taskOwners(task).length ? taskOwners(task).map(normalize) : [""]).includes(ganttView.owner.slice(1))) continue;
     if (!ganttView.completed && stage?.complete) continue;
     const start = task.startDate || task.due || "";
     const end = task.due || task.startDate || "";
@@ -1146,7 +1170,7 @@ function renderGantt(board, { openTask, reschedule, calendar }) {
   const body = element("div", "gx-body");
   scroller.append(head, body);
 
-  const groupKey = (item) => ganttView.group === "owner" ? (item.task.owner || "Sin responsable")
+  const groupKey = (item) => ganttView.group === "owner" ? (taskOwners(item.task).join(", ") || "Sin responsable")
     : ganttView.group === "epic" ? (item.task.epic || "Sin épica")
       : ganttView.group === "stage" ? (item.stage?.name ?? "Sin estado") : "";
   const groups = new Map();
@@ -1163,7 +1187,7 @@ function renderGantt(board, { openTask, reschedule, calendar }) {
     if (ganttView.group !== "none") {
       const row = element("div", "gx-row gx-group");
       const cells = element("div", "gx-cells");
-      const profile = board.owners?.find((owner) => normalize(owner.name) === normalize(name));
+      const profile = board.owners?.find((owner) => normalize(owner.name) === normalize(name.split(", ")[0]));
       const title = element("strong", "gx-group-name", name);
       if (profile) title.style.setProperty("--gx-owner", profile.color);
       const doneCount = groupItems.filter((item) => item.status === "done").length;
@@ -1264,14 +1288,21 @@ function ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, 
     title.append(warning);
   }
   const owner = element("span", "gx-owner");
-  if (task.owner) {
-    const avatar = element("span", "avatar", initials(task.owner));
-    const profile = board.owners?.find((entry) => normalize(entry.name) === normalize(task.owner));
+  const names = taskOwners(task);
+  for (const name of names.slice(0, names.length > 3 ? 2 : 3)) {
+    const avatar = element("span", "avatar", initials(name));
+    const profile = board.owners?.find((entry) => normalize(entry.name) === normalize(name));
     if (profile) avatar.style.backgroundColor = profile.color;
-    avatar.title = task.owner;
-    avatar.setAttribute("aria-label", "Responsable: " + task.owner);
+    avatar.title = name;
+    avatar.setAttribute("aria-label", "Responsable: " + name);
     owner.append(avatar);
-  } else owner.append(element("span", "gx-muted", "—"));
+  }
+  if (names.length > 3) {
+    const more = element("span", "avatar avatar-more", "+" + (names.length - 2));
+    more.title = names.slice(2).join(", ");
+    owner.append(more);
+  }
+  if (!names.length) owner.append(element("span", "gx-muted", "—"));
   const startCell = element("span", "gx-date", item.dated ? shortDate.format(asDate(item.start)) : "—");
   const endCell = element("span", "gx-date", item.dated ? shortDate.format(asDate(item.end)) : "—");
   const duration = element("span", "gx-num", item.dated ? String(daysBetween(item.start, item.end) + 1) : "—");
@@ -1916,13 +1947,25 @@ function card(task, stage, today, stageTasks) {
     badge.title = "Depende de: " + waiting.map((item) => item.title).join(", ");
     meta.append(badge);
   }
-  if (task.owner) {
-    const profile = board.owners?.find((item) => normalize(item.name) === normalize(task.owner));
-    const avatar = element("span", "avatar", initials(task.owner));
-    avatar.title = "Responsable: " + task.owner;
-    avatar.setAttribute("aria-label", "Responsable: " + task.owner);
-    if (profile) avatar.style.backgroundColor = profile.color;
-    meta.append(avatar);
+  const names = taskOwners(task);
+  if (names.length) {
+    const group = element("span", "avatars");
+    group.setAttribute("role", "img");
+    group.setAttribute("aria-label", (names.length > 1 ? "Responsables: " : "Responsable: ") + ownerNames(names));
+    group.title = group.getAttribute("aria-label");
+    for (const name of names.slice(0, names.length > 3 ? 2 : 3)) {
+      const profile = board.owners?.find((item) => normalize(item.name) === normalize(name));
+      const avatar = element("span", "avatar", initials(name));
+      avatar.setAttribute("aria-hidden", "true");
+      if (profile) avatar.style.backgroundColor = profile.color;
+      group.append(avatar);
+    }
+    if (names.length > 3) {
+      const more = element("span", "avatar avatar-more", "+" + (names.length - 2));
+      more.setAttribute("aria-hidden", "true");
+      group.append(more);
+    }
+    meta.append(group);
   }
   if (meta.childElementCount) node.append(meta);
   const handle = button("drag-handle", "⠿", (event) => {
@@ -2064,7 +2107,7 @@ function renderBoardBrief(board) {
   attention.replaceChildren();
   if (first) {
     const action = button("attention-task", first.title, () => openTask(first.stage, first));
-    action.append(element("span", "", `${first.blocked ? "Bloqueada" : "Vencida"} · ${first.owner || "Sin responsable"}`));
+    action.append(element("span", "", `${first.blocked ? "Bloqueada" : "Vencida"} · ${taskOwners(first).join(", ") || "Sin responsable"}`));
     attention.append(action);
   }
 }
@@ -2422,7 +2465,7 @@ function currentFilters(board) {
   const selected = owner.value;
   const names = new Map();
   for (const item of board.owners ?? []) names.set(normalize(item.name), item.name);
-  for (const task of board.tasks) if (task.owner && !names.has(normalize(task.owner))) names.set(normalize(task.owner), task.owner);
+  for (const task of board.tasks) for (const name of taskOwners(task)) if (!names.has(normalize(name))) names.set(normalize(name), name);
   owner.replaceChildren(new Option("Todos", ""), new Option("Sin responsable", "-"),
     ...[...names].sort((a, b) => a[1].localeCompare(b[1])).map(([key, name]) => new Option(name, key)));
   owner.value = [...owner.options].some((option) => option.value === selected) ? selected : "";
@@ -2445,25 +2488,39 @@ function ownerProfile(board, name) {
   return board?.owners?.find((owner) => normalize(owner.name) === normalize(name.trim()));
 }
 
-function refreshTaskOwners(board, selected = taskForm.elements.owner.value) {
-  const picker = taskForm.elements.owner;
-  const profile = ownerProfile(board, selected);
-  const options = (board?.owners ?? []).map((owner) => new Option(owner.name, owner.name));
-  if (selected && !profile) options.push(new Option(selected + " (fuera del directorio)", selected));
-  picker.replaceChildren(new Option("Sin responsable", ""), ...options);
-  picker.value = profile?.name ?? selected;
-  const contact = get("task-owner-profile");
-  contact.replaceChildren();
-  if (profile) {
+function selectedOwners() {
+  return [...get("task-owners").querySelectorAll("input:checked")].map((input) => input.value);
+}
+
+function refreshTaskOwners(board, selected = selectedOwners()) {
+  const chosen = taskOwners({ owners: selected }).map((name) => ownerProfile(board, name)?.name ?? name);
+  const keys = new Set(chosen.map(normalize));
+  const entries = (board?.owners ?? []).map((owner) => ({ name: owner.name, color: owner.color, email: owner.email }));
+  for (const name of chosen) if (!entries.some((entry) => normalize(entry.name) === normalize(name))) entries.push({ name, extra: true });
+  const list = get("task-owners");
+  list.replaceChildren(...entries.map((entry) => {
+    const label = element("label", "owner-chip");
+    const input = element("input");
+    input.type = "checkbox";
+    input.name = "owners";
+    input.value = entry.name;
+    input.checked = keys.has(normalize(entry.name));
     const swatch = element("span", "owner-color");
-    swatch.style.backgroundColor = profile.color;
+    swatch.style.backgroundColor = entry.color ?? "#8a8f98";
     swatch.setAttribute("aria-hidden", "true");
-    contact.append(swatch, profile.email);
-  }
+    label.append(input, swatch, element("span", "", entry.name + (entry.extra ? " (fuera del directorio)" : "")));
+    if (entry.email) label.title = entry.email;
+    return label;
+  }));
+  if (!entries.length) list.append(element("span", "muted", "Aún no hay responsables. Créalos con ＋."));
+  const emails = chosen.map((name) => ownerProfile(board, name)?.email).filter(Boolean);
+  get("task-owner-profile").textContent = chosen.length
+    ? `${chosen.length} ${chosen.length === 1 ? "seleccionado" : "seleccionados"}${emails.length ? " · " + emails.join(", ") : ""}`
+    : "Sin responsable";
 }
 
 function openTask(stage, task) {
-  editingTask = { boardId: currentBoard().id, taskId: task?.id, initialOwner: task?.owner ?? "" };
+  editingTask = { boardId: currentBoard().id, taskId: task?.id, initialOwners: JSON.stringify(taskOwners(task)) };
   taskForm.reset();
   applySectionState();
   checklistDraft = structuredClone(task?.checklist ?? []);
@@ -2490,7 +2547,7 @@ function openTask(stage, task) {
   picker.disabled = !options.length;
   get("depends-hint").textContent = options.length ? "Ctrl o Mayús + clic para elegir varias. La tarea debería empezar cuando terminen estas." : "No hay otras tareas en el tablero.";
   for (const field of ["blocked", "points", "epic"]) taskForm.elements[field].value = task?.[field] ?? "";
-  refreshTaskOwners(currentBoard(), task?.owner ?? "");
+  refreshTaskOwners(currentBoard(), taskOwners(task));
   updateStatusEmail();
   renderChecklist();
   renderSubtasks();
@@ -2675,7 +2732,7 @@ function renderSubtasks() {
     const row = element("li", stage?.complete ? "subtask done" : "subtask");
     const open = button("subtask-open", "", () => switchTask(child.id));
     open.append(element("span", "subtask-mark", stage?.complete ? "✓" : "○"), element("span", "subtask-name", child.title));
-    const details = [stage?.name ?? "Sin estado", child.owner, child.due && dateFormat.format(new Date(child.due + "T00:00:00")).replace(/ de \d{4}$/, "")].filter(Boolean);
+    const details = [stage?.name ?? "Sin estado", taskOwners(child).join(", "), child.due && dateFormat.format(new Date(child.due + "T00:00:00")).replace(/ de \d{4}$/, "")].filter(Boolean);
     open.append(element("small", "subtask-meta", details.join(" · ")));
     open.title = "Abrir subtarea: " + child.title;
     row.append(open);
@@ -2713,7 +2770,7 @@ function addSubtask() {
     if (!parent) throw new Error("La tarea principal ya no existe");
     const stage = boardStages(board)[0].id;
     const child = { id, title, description: "", stage, parentId: parent.id, sprintId: parent.sprintId ?? defaultSprintFor(board),
-      owner: parent.owner ?? "", epic: parent.epic ?? "", priority: "", startDate: "", due: "", blocked: "", points: "", dependsOn: [], checklist: [] };
+      owner: parent.owner ?? "", owners: taskOwners(parent), epic: parent.epic ?? "", priority: "", startDate: "", due: "", blocked: "", points: "", dependsOn: [], checklist: [] };
     recordStage(child, stage, boardStages(board));
     board.tasks.push(child);
   })) {
@@ -2752,9 +2809,9 @@ function updateStatusEmail() {
   }
   hint.textContent = ready
     ? `Abre Gmail en una pestaña nueva con un mensaje para ${email.to} con los datos guardados de la tarea. Revísalo y pulsa Enviar.`
-    : !task.owner
+    : !taskOwners(task).length
       ? "Asigna y guarda un responsable para enviarle el estado por correo."
-      : `Añade el correo de ${task.owner} en Configurar tablero › Responsables.`;
+      : `Añade el correo de ${ownerNames(taskOwners(task))} en Configurar tablero › Responsables.`;
 }
 
 function populatePriorities(board, selected) {
@@ -2879,8 +2936,8 @@ function quickCreate(kind, inputs, error, trigger) {
     get("task-stage").replaceChildren(...boardStages(updated).map((item) => new Option(item.name, item.id)));
     taskForm.elements.stage.value = id;
   } else if (kind === "owner") {
-    refreshTaskOwners(updated, name);
-    editingTask.initialOwner = null;
+    refreshTaskOwners(updated, [...selectedOwners(), name]);
+    editingTask.initialOwners = null;
   } else if (kind === "sprint") {
     populateTaskSprints(updated, id);
   } else {
@@ -2889,7 +2946,8 @@ function quickCreate(kind, inputs, error, trigger) {
   closeQuickCreate();
   render();
   get("move-status").textContent = `Se creó «${name}». Guarda la tarea para aplicarlo.`;
-  trigger.closest(".pick").querySelector("select").focus();
+  const pick = trigger.closest(".pick");
+  (kind === "owner" ? pick.querySelector(`#task-owners input[value="${CSS.escape(name)}"]`) : pick.querySelector("select"))?.focus();
 }
 
 for (const trigger of taskForm.querySelectorAll(".add-option")) {
@@ -2915,18 +2973,19 @@ function saveTask(event, { stay = false } = {}) {
     taskForm.elements.due.reportValidity();
     return false;
   }
-  const { boardId, taskId, initialOwner } = editingTask;
+  const { boardId, taskId, initialOwners } = editingTask;
+  delete values.owners;
+  const chosenOwners = taskOwners({ owners: selectedOwners() });
   const task = { ...values, title, description: values.description.trim(), id: taskId ?? crypto.randomUUID(),
     dependsOn: [...taskForm.elements.dependsOn.selectedOptions].map((option) => option.value), checklist: cleanChecklist(checklistDraft) };
-  for (const field of ["owner", "blocked", "epic"]) task[field] = task[field].trim();
+  for (const field of ["blocked", "epic"]) task[field] = task[field].trim();
   if (!commit((next) => {
     const board = next.boards.find((item) => item.id === boardId);
     if (!boardStages(board).some((stage) => stage.id === task.stage)) throw new Error("El estado ya no existe");
     if (task.sprintId && !board.sprints?.some((sprint) => sprint.id === task.sprintId)) throw new Error("El sprint ya no existe");
     const allowed = new Set(dependencyOptions(board, taskId).map((item) => item.id));
     task.dependsOn = task.dependsOn.filter((id) => allowed.has(id));
-    const profile = ownerProfile(board, task.owner);
-    task.owner = profile?.name ?? task.owner;
+    setTaskOwners(task, chosenOwners.map((name) => ownerProfile(board, name)?.name ?? name));
     if (!taskId) {
       recordStage(task, task.stage, boardStages(board));
       board.tasks.push(task);
@@ -2935,7 +2994,7 @@ function saveTask(event, { stay = false } = {}) {
     const index = board.tasks.findIndex((item) => item.id === taskId);
     if (index < 0) throw new Error("La tarea ya no existe");
     const previous = board.tasks[index];
-    if (values.owner.trim() === initialOwner) task.owner = previous.owner ?? "";
+    if (JSON.stringify(chosenOwners) === initialOwners) setTaskOwners(task, taskOwners(previous));
     Object.assign(task, { ...previous, ...task });
     recordStage(task, task.stage, boardStages(board), previous.history);
     board.tasks[index] = task;
@@ -2948,7 +3007,7 @@ function saveTask(event, { stay = false } = {}) {
   get("search").value = "";
   if (stay) {
     editingTask.taskId = saved.id;
-    editingTask.initialOwner = saved.owner ?? "";
+    editingTask.initialOwners = JSON.stringify(taskOwners(saved));
     editingTask.snapshot = taskSnapshot();
     get("task-heading").textContent = saved.parentId ? "Editar subtarea" : "Editar tarea";
     get("delete-task").hidden = false;
@@ -3141,7 +3200,7 @@ taskForm.addEventListener("submit", saveTask);
 for (const input of [boardForm.elements.start, boardForm.elements.end]) {
   input.addEventListener("input", () => boardForm.elements.end.setCustomValidity(""));
 }
-taskForm.elements.owner.addEventListener("change", () => {
+get("task-owners").addEventListener("change", () => {
   refreshTaskOwners(workspace.boards.find((board) => board.id === editingTask.boardId));
 });
 for (const name of ["startDate", "due"]) {
@@ -3231,7 +3290,7 @@ boardForm.addEventListener("submit", (event) => {
       for (const item of next.boards) {
         item.owners = structuredClone(owners);
         for (const task of item.tasks) {
-          if (task.owner) task.owner = renamedOwners.get(normalize(task.owner)) ?? task.owner;
+          if (taskOwners(task).length) setTaskOwners(task, taskOwners(task).map((name) => renamedOwners.get(normalize(name)) ?? name));
         }
       }
       board.stages = stages;
@@ -3453,16 +3512,17 @@ channel?.addEventListener("message", (event) => {
   workspace = JSON.parse(event.data);
   if (taskDialog.open) {
     const board = workspace.boards.find((item) => item.id === editingTask.boardId);
-    let selected = taskForm.elements.owner.value;
+    let selected = taskOwners({ owners: selectedOwners() });
     const savedTask = board?.tasks.find((task) => task.id === editingTask.taskId);
-    if (savedTask && selected === editingTask.initialOwner) {
-      selected = savedTask.owner ?? "";
+    if (savedTask && JSON.stringify(selected) === editingTask.initialOwners) {
+      selected = taskOwners(savedTask);
     } else {
-      const previous = ownerProfile(previousBoard, selected);
-      const updated = previous && board?.owners?.find((owner) => owner.id === previous.id);
-      if (updated) selected = updated.name;
+      selected = selected.map((name) => {
+        const previous = ownerProfile(previousBoard, name);
+        return (previous && board?.owners?.find((owner) => owner.id === previous.id)?.name) ?? name;
+      });
     }
-    editingTask.initialOwner = savedTask?.owner ?? "";
+    editingTask.initialOwners = JSON.stringify(taskOwners(savedTask));
     refreshTaskOwners(board, selected);
     updateStatusEmail();
   }

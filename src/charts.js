@@ -1,7 +1,7 @@
 // Vistas del dashboard: burndown, burnup, CFD, roadmap y Gantt.
 import { get, element, button } from "./dom.js";
 import {
-  boardStages, daysBetween, isWorkingDay, dependencyLinks, durationNumber, initials, localDate, nestedOrder, normalize, parentTask, shiftDate, sprintTimeline, statusLabels, taskProgress, taskStatus
+  boardStages, daysBetween, isWorkingDay, dependencyLinks, durationNumber, initials, localDate, nestedOrder, normalize, taskOwners, parentTask, shiftDate, sprintTimeline, statusLabels, taskProgress, taskStatus
 } from "./model.js";
 
 const chartColors = ["#6346ca", "#087c71", "#b05b14", "#216bbb", "#bd4576", "#617d22", "#7052a0"];
@@ -268,7 +268,7 @@ export function renderGantt(board, { openTask, reschedule, calendar }) {
     refresh("#gantt-group");
   });
   groupLabel.append(groupPicker);
-  const owners = new Map(board.tasks.map((task) => [normalize(task.owner || ""), task.owner || "Sin responsable"]));
+  const owners = new Map(board.tasks.flatMap((task) => taskOwners(task).length ? taskOwners(task).map((name) => [normalize(name), name]) : [["", "Sin responsable"]]));
   const ownerLabel = element("label", "gx-field", "Responsable");
   const ownerPicker = element("select");
   ownerPicker.id = "gantt-owner";
@@ -304,7 +304,7 @@ export function renderGantt(board, { openTask, reschedule, calendar }) {
   const items = [];
   for (const task of board.tasks) {
     const stage = stageById.get(task.stage);
-    if (ganttView.owner && ganttView.owner !== ":" + normalize(task.owner || "")) continue;
+    if (ganttView.owner && !(taskOwners(task).length ? taskOwners(task).map(normalize) : [""]).includes(ganttView.owner.slice(1))) continue;
     if (!ganttView.completed && stage?.complete) continue;
     const start = task.startDate || task.due || "";
     const end = task.due || task.startDate || "";
@@ -374,7 +374,7 @@ export function renderGantt(board, { openTask, reschedule, calendar }) {
   const body = element("div", "gx-body");
   scroller.append(head, body);
 
-  const groupKey = (item) => ganttView.group === "owner" ? (item.task.owner || "Sin responsable")
+  const groupKey = (item) => ganttView.group === "owner" ? (taskOwners(item.task).join(", ") || "Sin responsable")
     : ganttView.group === "epic" ? (item.task.epic || "Sin épica")
       : ganttView.group === "stage" ? (item.stage?.name ?? "Sin estado") : "";
   const groups = new Map();
@@ -391,7 +391,7 @@ export function renderGantt(board, { openTask, reschedule, calendar }) {
     if (ganttView.group !== "none") {
       const row = element("div", "gx-row gx-group");
       const cells = element("div", "gx-cells");
-      const profile = board.owners?.find((owner) => normalize(owner.name) === normalize(name));
+      const profile = board.owners?.find((owner) => normalize(owner.name) === normalize(name.split(", ")[0]));
       const title = element("strong", "gx-group-name", name);
       if (profile) title.style.setProperty("--gx-owner", profile.color);
       const doneCount = groupItems.filter((item) => item.status === "done").length;
@@ -492,14 +492,21 @@ function ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, 
     title.append(warning);
   }
   const owner = element("span", "gx-owner");
-  if (task.owner) {
-    const avatar = element("span", "avatar", initials(task.owner));
-    const profile = board.owners?.find((entry) => normalize(entry.name) === normalize(task.owner));
+  const names = taskOwners(task);
+  for (const name of names.slice(0, names.length > 3 ? 2 : 3)) {
+    const avatar = element("span", "avatar", initials(name));
+    const profile = board.owners?.find((entry) => normalize(entry.name) === normalize(name));
     if (profile) avatar.style.backgroundColor = profile.color;
-    avatar.title = task.owner;
-    avatar.setAttribute("aria-label", "Responsable: " + task.owner);
+    avatar.title = name;
+    avatar.setAttribute("aria-label", "Responsable: " + name);
     owner.append(avatar);
-  } else owner.append(element("span", "gx-muted", "—"));
+  }
+  if (names.length > 3) {
+    const more = element("span", "avatar avatar-more", "+" + (names.length - 2));
+    more.title = names.slice(2).join(", ");
+    owner.append(more);
+  }
+  if (!names.length) owner.append(element("span", "gx-muted", "—"));
   const startCell = element("span", "gx-date", item.dated ? shortDate.format(asDate(item.start)) : "—");
   const endCell = element("span", "gx-date", item.dated ? shortDate.format(asDate(item.end)) : "—");
   const duration = element("span", "gx-num", item.dated ? String(daysBetween(item.start, item.end) + 1) : "—");

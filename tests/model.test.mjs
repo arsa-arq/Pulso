@@ -4,7 +4,7 @@ import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
   subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife,
-  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings
+  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -374,4 +374,23 @@ test("configuración: se crea una vez y conserva icono y tipo de letra previos",
   assert.equal(data.settings.font, "Arial");
   assert.equal(data.settings.calendar.country, "CO");
   assert.equal(prepareSettings(data), false);
+});
+
+test("varios responsables por tarea", () => {
+  assert.deepEqual(taskOwners({ owner: "Ana" }), ["Ana"], "datos antiguos con un solo responsable");
+  assert.deepEqual(taskOwners({ owners: ["Ana", " ana ", "Luis", ""] }), ["Ana", "Luis"]);
+  const task = setTaskOwners({ title: "Planos", stage: "doing" }, ["Luis", "Ana"]);
+  assert.equal(task.owner, "Luis", "owner guarda el primero para compatibilidad");
+  assert.equal(ownerNames(["Ana", "Luis", "Eva"]), "Ana, Luis y Eva");
+  const base = { search: "", owner: "", priority: "", attention: false };
+  assert.equal(matchesFilters(task, {}, { ...base, owner: "ana" }, "2026-03-05"), true);
+  assert.equal(matchesFilters(task, {}, { ...base, owner: "-" }, "2026-03-05"), false);
+  const board = { name: "Obra", stages: [{ id: "doing", name: "En curso" }], sprints: [],
+    owners: [{ name: "Ana", email: "ana@example.com" }, { name: "Luis", email: "luis@example.com" }], tasks: [task] };
+  const email = statusEmail(board, task, "2026-03-05");
+  assert.equal(email.to, "luis@example.com,ana@example.com");
+  assert.match(email.body, /Hola Luis y Ana,/);
+  const summary = dashboardSummary({ ...board, stages: [{ id: "doing", name: "En curso" }] }, "2026-03-05");
+  assert.equal(summary.owners.get("ana").active, 1);
+  assert.equal(summary.owners.get("luis").active, 1);
 });

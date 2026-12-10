@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=965591ad0a">
-  <script src="app.js?v=e4dcbd9d95" defer></script>
+  <link rel="stylesheet" href="style.css?v=22b8e87d4d">
+  <script src="app.js?v=ffed284d41" defer></script>
 </head>
 <body>
   <header class="top">
@@ -189,10 +189,10 @@
         </div>
       </details>
       <details class="task-section" data-section="people" open>
-        <summary>Responsable y bloqueo</summary>
+        <summary>Responsables y bloqueo</summary>
         <div class="section-body">
           <div class="fields">
-            <div class="pick"><label>Responsable<select name="owner" aria-describedby="task-owner-profile"></select><small id="task-owner-profile"></small></label><button type="button" class="quiet add-option" data-create="owner" aria-label="Crear responsable" title="Crear responsable">＋</button></div>
+            <div class="pick owners-pick"><fieldset class="owner-picker" aria-describedby="task-owner-profile"><legend>Responsables</legend><div id="task-owners" class="owner-chips"></div><small id="task-owner-profile"></small></fieldset><button type="button" class="quiet add-option" data-create="owner" aria-label="Crear responsable" title="Crear responsable">＋</button></div>
             <label>Bloqueo<input name="blocked" maxlength="120" placeholder="Motivo, si aplica"></label>
           </div>
         </div>
