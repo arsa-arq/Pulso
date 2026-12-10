@@ -1196,7 +1196,7 @@ export function currentSprint(sprints, today) {
 
 // Meta por defecto de un sprint nuevo: 75 % (redondeado hacia arriba) de las tareas no terminadas que llegarían a él:
 // las del sprint que termina justo antes (o del vigente); si no hay ninguno, las que están «Sin sprint».
-export function draftGoal(data, start, today = localDate(new Date())) {
+export function draftPending(data, start, today = localDate(new Date())) {
   const sprints = data.sprints ?? [];
   const previous = sprints.find((sprint) => sprint.end === shiftDate(start, -1)) ?? currentSprint(sprints, today);
   let pending = 0;
@@ -1204,6 +1204,11 @@ export function draftGoal(data, start, today = localDate(new Date())) {
     const stages = boardStages(board);
     pending += board.tasks.filter((task) => (task.sprintId || "") === (previous?.id ?? "") && !stages.find((stage) => stage.id === task.stage)?.complete).length;
   }
+  return { previous, pending };
+}
+
+export function draftGoal(data, start, today = localDate(new Date())) {
+  const { pending } = draftPending(data, start, today);
   return pending ? String(Math.ceil(pending * 0.75)) : "";
 }
 

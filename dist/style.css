@@ -981,3 +981,9 @@ dialog.settings-dialog::backdrop{background:#181432c4;backdrop-filter:blur(3px)}
 .settings-dialog input,.settings-dialog select{min-width:0;max-width:100%}
 .sprint-admin-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;align-items:end}
 @media (max-width:520px){.sprint-admin-fields{grid-template-columns:minmax(0,1fr)}}
+/* Nuevo sprint más amplio; la aclaración reúne vigencia y meta */
+dialog.settings-dialog{width:min(100% - 1.5rem,52rem)}
+.sprint-admin-form{padding:.7rem .9rem;gap:.6rem}
+.sprint-admin-fields{column-gap:.9rem;row-gap:.55rem}
+.sprint-admin-fields label{display:grid;gap:.25rem}
+#sprint-admin-move-text{display:grid;gap:.3rem;margin:0;padding:.5rem .65rem;border-radius:8px;background:#f5f3ff;color:#3d2c9a;font-size:.8125rem;line-height:1.4}

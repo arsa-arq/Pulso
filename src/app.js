@@ -4,7 +4,7 @@ import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, shiftDate, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
   stageDelays, taskKind, kindLabels, storyPoints, moveTaskToBoard, taskOwners, setTaskOwners, ownerNames, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nameTaken, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
-  checklistProgress, cleanChecklist, shareOwners, managementReport, strategicReport, operationalReport, moveBoard, shareSprints, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, draftGoal, weekFor, weekStartOf, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf
+  checklistProgress, cleanChecklist, shareOwners, managementReport, strategicReport, operationalReport, moveBoard, shareSprints, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, draftGoal, draftPending, weekFor, weekStartOf, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { iconGallery, iconBackgrounds, iconSvg, legacyIcons } from "./icons.js";
@@ -2822,10 +2822,26 @@ function renderSprintAdmin(resetFields = false) {
   sprintField("cancel").hidden = !editing;
   const open = active ? workspace.boards.reduce((sum, board) => sum + unfinishedInSprint(board, active.id).length, 0) : 0;
   sprintField("move-text").hidden = Boolean(editing);
-  sprintField("move-text").textContent = active
-    ? `Vigente: «${active.name}» (${sprintRange(active)}), con ${open === 1 ? "1 tarea no terminada" : `${open} tareas no terminadas`}. Pasarán al sprint siguiente cuando este empiece; si no hay sprint vigente al terminar, quedarán «Sin sprint».`
-    : "No hay sprint vigente hoy: las tareas no terminadas de sprints cerrados están «Sin sprint».";
+  renderSprintNote(active, open);
 }
+// Aclaración bajo el formulario: vigencia y de dónde sale la meta propuesta.
+function renderSprintNote(active = activeSprint(workspace), open = null) {
+  const note = sprintField("move-text");
+  const count = (value) => value === 1 ? "1 tarea no terminada" : `${value} tareas no terminadas`;
+  const pendingNow = open ?? (active ? workspace.boards.reduce((sum, board) => sum + unfinishedInSprint(board, active.id).length, 0) : 0);
+  const lines = [active
+    ? `Vigente: «${active.name}» (${sprintRange(active)}), con ${count(pendingNow)}. Pasarán al sprint siguiente cuando este empiece; si no hay sprint vigente al terminar, quedarán «Sin sprint».`
+    : "No hay sprint vigente hoy: las tareas no terminadas de sprints cerrados están «Sin sprint»."];
+  const start = sprintField("start").value;
+  if (start && !sprintAdminEditing) {
+    const { previous, pending } = draftPending(workspace, start);
+    lines.push(pending
+      ? `Meta propuesta: ${Math.ceil(pending * 0.75)} (75 % de ${count(pending)} ${previous ? `de «${previous.name}»` : "«Sin sprint»"}, redondeado hacia arriba).`
+      : `Meta propuesta: sin valor, porque no hay tareas no terminadas ${previous ? `en «${previous.name}»` : "«Sin sprint»"}.`);
+  }
+  note.replaceChildren(...lines.map((line) => element("span", "", line)));
+}
+
 function saveSprintAdmin() {
   if (!sprintField("start").value) {
     sprintField("status").textContent = "Elige un día de la semana del sprint.";
@@ -2866,6 +2882,7 @@ sprintField("start").addEventListener("change", () => {
   // Al crear, la meta por defecto se recalcula con la semana elegida (salvo que la hayas cambiado a mano).
   const goal = !sprintAdminEditing && !sprintField("goal").dataset.touched ? draftGoal(workspace, week.start) : sprintField("goal").value;
   fillSprintFields({ ...week, goal });
+  renderSprintNote();
 });
 sprintField("goal").addEventListener("input", () => { sprintField("goal").dataset.touched = "1"; });
 dashboardForm.elements.start.addEventListener("change", () => {

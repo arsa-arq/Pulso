@@ -1219,7 +1219,7 @@ function currentSprint(sprints, today) {
 
 // Meta por defecto de un sprint nuevo: 75 % (redondeado hacia arriba) de las tareas no terminadas que llegarían a él:
 // las del sprint que termina justo antes (o del vigente); si no hay ninguno, las que están «Sin sprint».
-function draftGoal(data, start, today = localDate(new Date())) {
+function draftPending(data, start, today = localDate(new Date())) {
   const sprints = data.sprints ?? [];
   const previous = sprints.find((sprint) => sprint.end === shiftDate(start, -1)) ?? currentSprint(sprints, today);
   let pending = 0;
@@ -1227,6 +1227,11 @@ function draftGoal(data, start, today = localDate(new Date())) {
     const stages = boardStages(board);
     pending += board.tasks.filter((task) => (task.sprintId || "") === (previous?.id ?? "") && !stages.find((stage) => stage.id === task.stage)?.complete).length;
   }
+  return { previous, pending };
+}
+
+function draftGoal(data, start, today = localDate(new Date())) {
+  const { pending } = draftPending(data, start, today);
   return pending ? String(Math.ceil(pending * 0.75)) : "";
 }
 
@@ -6035,10 +6040,26 @@ function renderSprintAdmin(resetFields = false) {
   sprintField("cancel").hidden = !editing;
   const open = active ? workspace.boards.reduce((sum, board) => sum + unfinishedInSprint(board, active.id).length, 0) : 0;
   sprintField("move-text").hidden = Boolean(editing);
-  sprintField("move-text").textContent = active
-    ? `Vigente: «${active.name}» (${sprintRange(active)}), con ${open === 1 ? "1 tarea no terminada" : `${open} tareas no terminadas`}. Pasarán al sprint siguiente cuando este empiece; si no hay sprint vigente al terminar, quedarán «Sin sprint».`
-    : "No hay sprint vigente hoy: las tareas no terminadas de sprints cerrados están «Sin sprint».";
+  renderSprintNote(active, open);
 }
+// Aclaración bajo el formulario: vigencia y de dónde sale la meta propuesta.
+function renderSprintNote(active = activeSprint(workspace), open = null) {
+  const note = sprintField("move-text");
+  const count = (value) => value === 1 ? "1 tarea no terminada" : `${value} tareas no terminadas`;
+  const pendingNow = open ?? (active ? workspace.boards.reduce((sum, board) => sum + unfinishedInSprint(board, active.id).length, 0) : 0);
+  const lines = [active
+    ? `Vigente: «${active.name}» (${sprintRange(active)}), con ${count(pendingNow)}. Pasarán al sprint siguiente cuando este empiece; si no hay sprint vigente al terminar, quedarán «Sin sprint».`
+    : "No hay sprint vigente hoy: las tareas no terminadas de sprints cerrados están «Sin sprint»."];
+  const start = sprintField("start").value;
+  if (start && !sprintAdminEditing) {
+    const { previous, pending } = draftPending(workspace, start);
+    lines.push(pending
+      ? `Meta propuesta: ${Math.ceil(pending * 0.75)} (75 % de ${count(pending)} ${previous ? `de «${previous.name}»` : "«Sin sprint»"}, redondeado hacia arriba).`
+      : `Meta propuesta: sin valor, porque no hay tareas no terminadas ${previous ? `en «${previous.name}»` : "«Sin sprint»"}.`);
+  }
+  note.replaceChildren(...lines.map((line) => element("span", "", line)));
+}
+
 function saveSprintAdmin() {
   if (!sprintField("start").value) {
     sprintField("status").textContent = "Elige un día de la semana del sprint.";
@@ -6079,6 +6100,7 @@ sprintField("start").addEventListener("change", () => {
   // Al crear, la meta por defecto se recalcula con la semana elegida (salvo que la hayas cambiado a mano).
   const goal = !sprintAdminEditing && !sprintField("goal").dataset.touched ? draftGoal(workspace, week.start) : sprintField("goal").value;
   fillSprintFields({ ...week, goal });
+  renderSprintNote();
 });
 sprintField("goal").addEventListener("input", () => { sprintField("goal").dataset.touched = "1"; });
 dashboardForm.elements.start.addEventListener("change", () => {
