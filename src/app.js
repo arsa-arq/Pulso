@@ -391,6 +391,108 @@ function moveColumn(boardId, stageId, targetId) {
   get("move-status").textContent = "Orden de columnas actualizado.";
 }
 
+const treeOpen = new Set();
+let treeStarted = false;
+const narrowScreen = window.matchMedia("(max-width: 800px)");
+
+function setSidebar(open) {
+  if (narrowScreen.matches) {
+    document.body.classList.toggle("sidebar-open", open);
+    get("sidebar-backdrop").hidden = !open;
+    get("sidebar").inert = !open;
+  } else {
+    document.body.classList.toggle("sidebar-collapsed", !open);
+    localStorage.setItem("pulso.sidebar", open ? "open" : "closed");
+    get("sidebar").inert = false;
+  }
+  get("menu-toggle").setAttribute("aria-expanded", String(open));
+}
+
+function sidebarIsOpen() {
+  return narrowScreen.matches ? document.body.classList.contains("sidebar-open") : !document.body.classList.contains("sidebar-collapsed");
+}
+
+function closeSidebarOnPhone() {
+  if (narrowScreen.matches) setSidebar(false);
+}
+
+function treeNode(key, className, summaryContent, children, onSelect) {
+  const node = element("details", className);
+  node.open = treeOpen.has(key);
+  const summary = element("summary");
+  summary.dataset.treeKey = key;
+  summary.append(...summaryContent);
+  summary.addEventListener("click", (event) => {
+    if (onSelect?.(event) === false) event.preventDefault();
+  });
+  node.addEventListener("toggle", () => {
+    if (node.open) treeOpen.add(key);
+    else treeOpen.delete(key);
+  });
+  node.append(summary, children);
+  return node;
+}
+
+function renderSidebar(activeBoard, today) {
+  if (!treeStarted) {
+    treeOpen.add("b:" + activeBoard.id);
+    treeStarted = true;
+  }
+  const focused = document.activeElement?.closest?.("#board-tree [data-tree-key]")?.dataset.treeKey;
+  const tree = workspace.boards.map((board) => {
+    const stages = boardStages(board);
+    const done = board.tasks.filter((task) => stages.find((stage) => stage.id === task.stage)?.complete).length;
+    const stageList = element("ul");
+    for (const stage of stages) {
+      const tasks = board.tasks.filter((task) => task.stage === stage.id);
+      const taskList = element("ul");
+      for (const task of tasks) {
+        const item = element("li");
+        const action = button("tree-task", task.title, () => {
+          selectBoard(board.id);
+          activeStage = stage.id;
+          render();
+          closeSidebarOnPhone();
+          openTask(task.stage, workspace.boards.find((item) => item.id === board.id).tasks.find((item) => item.id === task.id));
+        });
+        action.dataset.treeKey = "t:" + task.id;
+        action.title = task.title;
+        action.classList.toggle("needs-attention", taskNeedsAttention(task, stage, today));
+        item.append(action);
+        taskList.append(item);
+      }
+      if (!tasks.length) taskList.append(element("li", "tree-empty", "Sin tareas"));
+      const stageItem = element("li");
+      stageItem.append(treeNode(`s:${board.id}:${stage.id}`, "tree-stage",
+        [element("span", "tree-name", stage.name), element("span", "tree-count", tasks.length)], taskList, () => {
+          if (board.id !== workspace.activeId || activeStage !== stage.id) {
+            treeOpen.add(`s:${board.id}:${stage.id}`);
+            selectBoard(board.id);
+            activeStage = stage.id;
+            render();
+            return false;
+          }
+        }));
+      stageList.append(stageItem);
+    }
+    const node = treeNode("b:" + board.id, "tree-board",
+      [element("span", "tree-name", board.name), element("span", "tree-count", `${done}/${board.tasks.length}`)], stageList, () => {
+        if (board.id !== workspace.activeId) {
+          treeOpen.add("b:" + board.id);
+          selectBoard(board.id);
+          render();
+          return false;
+        }
+      });
+    const summary = node.querySelector("summary");
+    summary.title = `${board.name} · ${done} de ${board.tasks.length} tareas terminadas`;
+    if (board.id === activeBoard.id) summary.setAttribute("aria-current", "true");
+    return node;
+  });
+  get("board-tree").replaceChildren(...tree);
+  if (focused) get("board-tree").querySelector(`[data-tree-key="${CSS.escape(focused)}"]`)?.focus();
+}
+
 function render(focusStage = false) {
   const board = currentBoard();
   const icon = appIconSource(workspace.appIcon);
@@ -402,6 +504,7 @@ function render(focusStage = false) {
   const search = normalize(get("search").value.trim());
   const today = localDate(new Date());
   renderSummary(board);
+  renderSidebar(board, today);
   renderDashboard(board);
   get("boards").replaceChildren(...workspace.boards.map((item) => new Option(item.name, item.id, false, item.id === board.id)));
   get("board-title").textContent = board.name;
@@ -817,16 +920,40 @@ boardForm.addEventListener("submit", (event) => {
   boardDialog.close();
   render();
 });
+function selectBoard(id) {
+  if (id === workspace.activeId) return true;
+  if (!commit((next) => { next.activeId = id; })) return false;
+  activeStage = "todo";
+  get("search").value = "";
+  return true;
+}
+
 get("boards").addEventListener("change", (event) => {
-  const id = event.target.value;
-  if (commit((next) => { next.activeId = id; })) {
-    activeStage = "todo";
-    get("search").value = "";
-  }
+  selectBoard(event.target.value);
   render();
 });
-get("new-board").addEventListener("click", () => openBoard(false));
-get("configure-board").addEventListener("click", () => openBoard(true));
+get("new-board").addEventListener("click", () => {
+  closeSidebarOnPhone();
+  openBoard(false);
+});
+get("menu-toggle").addEventListener("click", () => setSidebar(!sidebarIsOpen()));
+get("sidebar-close").addEventListener("click", () => {
+  setSidebar(false);
+  get("menu-toggle").focus();
+});
+get("sidebar-backdrop").addEventListener("click", () => setSidebar(false));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && narrowScreen.matches && sidebarIsOpen() && !document.querySelector("dialog[open]")) {
+    setSidebar(false);
+    get("menu-toggle").focus();
+  }
+});
+narrowScreen.addEventListener("change", () => setSidebar(!narrowScreen.matches && localStorage.getItem("pulso.sidebar") !== "closed"));
+setSidebar(!narrowScreen.matches && localStorage.getItem("pulso.sidebar") !== "closed");
+get("configure-board").addEventListener("click", () => {
+  closeSidebarOnPhone();
+  openBoard(true);
+});
 get("new-task").addEventListener("click", () => openTask(activeStage));
 get("search").addEventListener("input", () => render());
 function showBoardContent(visible) {
