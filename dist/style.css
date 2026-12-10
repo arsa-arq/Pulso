@@ -481,3 +481,42 @@ select[multiple]{min-height:6rem;padding:.2rem}
 .quick-error{grid-column:1/-1;margin:0;color:#9f2442;font-weight:650;font-size:.8125rem}
 .quick-error:empty{display:none}
 .quick-actions{grid-column:1/-1;display:flex;gap:.4rem}
+/* Editor de tareas por secciones, subtareas y lista de chequeo */
+dialog.task-dialog{width:min(100% - 1.5rem,40rem)}
+.task-section{border:1px solid var(--line);border-radius:6px;padding:0 .6rem;background:var(--paper)}
+.task-section>summary{cursor:pointer;min-height:40px;display:flex;align-items:center;gap:.4rem;font-weight:700;list-style:none}
+.task-section>summary::-webkit-details-marker{display:none}
+.task-section>summary::before{content:"▸";display:inline-block;width:1rem;color:var(--muted);transition:transform .15s}
+.task-section[open]>summary::before{transform:rotate(90deg)}
+.task-section>summary:hover{color:var(--accent)}
+.section-body{display:grid;gap:.5rem;padding-bottom:.65rem}
+.section-count{font-weight:500;color:var(--muted);font-size:.85rem}
+.task-parent{margin:0;font-size:.9rem;color:var(--muted)}
+.link-button{background:none;border:0;padding:0;min-height:0;color:var(--accent);font-weight:650;text-decoration:underline;cursor:pointer}
+.inline-add{display:flex;gap:.4rem;align-items:center}
+.inline-add input{flex:1;min-width:0}
+.inline-add button{white-space:nowrap}
+.subtask-list,.checklist{list-style:none;margin:0;padding:0;display:grid;gap:.25rem}
+.subtask-list:empty,.checklist:empty{display:none}
+.subtask-open{display:grid;grid-template-columns:1.2rem minmax(0,1fr) auto;align-items:center;gap:.4rem;width:100%;min-height:36px;padding:.3rem .5rem;text-align:left;background:var(--tint);border:1px solid var(--line);border-radius:5px;font-weight:600}
+.subtask-open:hover{border-color:var(--accent)}
+.subtask-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.subtask-meta{font-weight:400;color:var(--muted);white-space:nowrap}
+.subtask.done .subtask-name{text-decoration:line-through;color:var(--muted)}
+.subtask.done .subtask-mark{color:#0b8a6f;font-weight:800}
+.checklist-progress{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.checklist-progress span{display:block;height:100%;background:#0b8a6f;transition:width .2s}
+.check-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.4rem}
+dialog .check-item input[type="checkbox"]{width:1.15rem;height:1.15rem;margin:0}
+.check-text{border:1px solid transparent;background:none;padding:.3rem .35rem}
+.check-text:hover,.check-text:focus{border-color:var(--line);background:#fff}
+.check-item.done .check-text{text-decoration:line-through;color:var(--muted)}
+.check-remove{min-height:32px;min-width:32px;padding:0}
+.badge-sub,.badge-check{font-weight:650}
+.badge-complete{background:#dff3ec;color:#08664f}
+.tree-subtasks{list-style:none;margin:0;padding-left:.9rem}
+.tree-task.tree-sub{font-size:.85rem;color:var(--muted)}
+.tree-sub-mark{color:var(--muted)}
+.gx-sub .gx-title{position:relative;padding-left:1.1rem;font-weight:550}
+.gx-sub-mark{position:absolute;left:.1rem;top:.2rem;color:var(--muted)}
+@media (max-width:540px){.subtask-open{grid-template-columns:1.2rem minmax(0,1fr)}.subtask-meta{grid-column:2;white-space:normal}}

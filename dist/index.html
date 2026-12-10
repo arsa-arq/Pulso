@@ -155,25 +155,72 @@
   </footer>
   </div>
   </div>
-  <dialog id="task-dialog" aria-labelledby="task-heading">
+  <dialog id="task-dialog" class="task-dialog" aria-labelledby="task-heading">
     <form id="task-form">
       <header class="dialog-heading"><h2 id="task-heading"></h2><button type="button" class="quiet close" aria-label="Cerrar">×</button></header>
-      <label>Título<input name="title" maxlength="120" required autofocus></label>
-      <label>Descripción<textarea name="description" rows="4" maxlength="3000"></textarea></label>
-      <div class="fields">
-        <div class="pick"><label>Estado<select name="stage" id="task-stage"></select></label><button type="button" class="quiet add-option" data-create="stage" aria-label="Crear estado" title="Crear estado">＋</button></div>
-        <label>Inicio previsto<input type="date" name="startDate"></label>
-        <label>Vencimiento<input type="date" name="due"></label>
-      </div>
-      <div class="fields">
-        <div class="pick"><label>Responsable<select name="owner" aria-describedby="task-owner-profile"></select><small id="task-owner-profile"></small></label><button type="button" class="quiet add-option" data-create="owner" aria-label="Crear responsable" title="Crear responsable">＋</button></div>
-        <label>Bloqueo<input name="blocked" maxlength="120" placeholder="Motivo, si aplica"></label>
-        <div class="pick"><label>Sprint<select name="sprintId"></select></label><button type="button" class="quiet add-option" data-create="sprint" aria-label="Crear sprint" title="Crear sprint">＋</button></div>
-        <label>Puntos de historia<input name="points" type="number" min="0" max="99999" step="0.5"></label>
-      </div>
-      <label>Épica o entrega<input name="epic" maxlength="80"></label>
-      <label>Depende de<select name="dependsOn" multiple size="4" aria-describedby="depends-hint"></select><small id="depends-hint" class="field-hint"></small></label>
-      <div class="pick"><label>Prioridad<select name="priority"></select></label><button type="button" class="quiet add-option" data-create="priority" aria-label="Crear prioridad" title="Crear prioridad">＋</button></div>
+      <p id="task-parent" class="task-parent" hidden></p>
+      <details class="task-section" data-section="general" open>
+        <summary>General</summary>
+        <div class="section-body">
+          <label>Título<input name="title" maxlength="120" required autofocus></label>
+          <label>Descripción<textarea name="description" rows="3" maxlength="3000"></textarea></label>
+        </div>
+      </details>
+      <details class="task-section" data-section="planning" open>
+        <summary>Planificación</summary>
+        <div class="section-body">
+          <div class="fields">
+            <div class="pick"><label>Estado<select name="stage" id="task-stage"></select></label><button type="button" class="quiet add-option" data-create="stage" aria-label="Crear estado" title="Crear estado">＋</button></div>
+            <div class="pick"><label>Sprint<select name="sprintId"></select></label><button type="button" class="quiet add-option" data-create="sprint" aria-label="Crear sprint" title="Crear sprint">＋</button></div>
+          </div>
+          <div class="fields">
+            <label>Inicio previsto<input type="date" name="startDate"></label>
+            <label>Vencimiento<input type="date" name="due"></label>
+          </div>
+          <div class="fields">
+            <div class="pick"><label>Prioridad<select name="priority"></select></label><button type="button" class="quiet add-option" data-create="priority" aria-label="Crear prioridad" title="Crear prioridad">＋</button></div>
+            <label>Puntos de historia<input name="points" type="number" min="0" max="99999" step="0.5"></label>
+          </div>
+        </div>
+      </details>
+      <details class="task-section" data-section="people" open>
+        <summary>Responsable y bloqueo</summary>
+        <div class="section-body">
+          <div class="fields">
+            <div class="pick"><label>Responsable<select name="owner" aria-describedby="task-owner-profile"></select><small id="task-owner-profile"></small></label><button type="button" class="quiet add-option" data-create="owner" aria-label="Crear responsable" title="Crear responsable">＋</button></div>
+            <label>Bloqueo<input name="blocked" maxlength="120" placeholder="Motivo, si aplica"></label>
+          </div>
+        </div>
+      </details>
+      <details class="task-section" data-section="relations">
+        <summary>Relaciones <span id="relations-count" class="section-count"></span></summary>
+        <div class="section-body">
+          <label>Épica o entrega<input name="epic" maxlength="80"></label>
+          <label>Depende de<select name="dependsOn" multiple size="4" aria-describedby="depends-hint"></select><small id="depends-hint" class="field-hint"></small></label>
+        </div>
+      </details>
+      <details class="task-section" data-section="subtasks" id="subtasks-section" open>
+        <summary>Subtareas <span id="subtasks-count" class="section-count"></span></summary>
+        <div class="section-body">
+          <ul id="subtask-list" class="subtask-list"></ul>
+          <div class="inline-add">
+            <input id="subtask-title" maxlength="120" placeholder="Título de la subtarea" aria-label="Título de la nueva subtarea">
+            <button id="add-subtask" type="button" class="quiet">＋ Añadir subtarea</button>
+          </div>
+          <small id="subtask-hint" class="field-hint"></small>
+        </div>
+      </details>
+      <details class="task-section" data-section="checklist" open>
+        <summary>Lista de chequeo <span id="checklist-count" class="section-count"></span></summary>
+        <div class="section-body">
+          <div class="checklist-progress" aria-hidden="true"><span id="checklist-bar"></span></div>
+          <ul id="checklist" class="checklist"></ul>
+          <div class="inline-add">
+            <input id="checklist-text" maxlength="200" placeholder="Nuevo elemento" aria-label="Nuevo elemento de la lista de chequeo">
+            <button id="add-check" type="button" class="quiet">＋ Añadir</button>
+          </div>
+        </div>
+      </details>
       <footer class="dialog-actions"><a id="email-task" class="quiet button-link" target="_blank" rel="noopener noreferrer" aria-describedby="email-task-hint"><span class="icon" aria-hidden="true">✉</span>Enviar estado por Gmail</a><button id="delete-task" type="button" class="danger">Eliminar</button><button class="primary">Guardar tarea</button></footer>
       <small id="email-task-hint" class="email-hint"></small>
     </form>

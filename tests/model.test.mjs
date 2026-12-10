@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
-  prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
+  prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
+  subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -265,4 +266,32 @@ test("nameTaken compara sin tildes ni mayúsculas", () => {
   assert.equal(nameTaken(["Revisión"], " revision "), true);
   assert.equal(nameTaken(["Alta"], "Urgente"), false);
   assert.deepEqual(boardPriorities({}), ["Alta", "Media", "Baja"]);
+});
+
+test("subtareas: relación con la principal, avance y orden anidado", () => {
+  const board = newBoard("Demo", "2026-03-02");
+  board.tasks = [
+    { id: "a", title: "Principal", stage: "todo" },
+    { id: "b", title: "Otra", stage: "todo" },
+    { id: "a1", title: "Hija 1", stage: "done", parentId: "a" },
+    { id: "a2", title: "Hija 2", stage: "todo", parentId: "a" },
+    { id: "x", title: "Huérfana", stage: "todo", parentId: "borrada" }
+  ];
+  assert.deepEqual(subtasksOf(board, "a").map((task) => task.id), ["a1", "a2"]);
+  assert.deepEqual(subtaskProgress(board, "a"), { done: 1, total: 2 });
+  assert.equal(parentTask(board, board.tasks[2]).id, "a");
+  assert.equal(isTopLevel(board, board.tasks[2]), false);
+  assert.equal(isTopLevel(board, board.tasks[4]), true);
+  assert.deepEqual(nestedOrder(board, board.tasks).map((task) => task.id), ["a", "a1", "a2", "b", "x"]);
+  const email = statusEmail(board, board.tasks[0], "2026-03-02");
+  assert.match(email.body, /Subtareas terminadas: 1 de 2/);
+});
+
+test("lista de chequeo: limpia elementos vacíos y calcula el avance", () => {
+  const items = cleanChecklist([{ id: "1", text: " Revisar ", done: true }, { text: "   " }, { text: "Probar" }]);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].text, "Revisar");
+  assert.ok(items[1].id);
+  assert.deepEqual(checklistProgress({ checklist: items }), { done: 1, total: 2 });
+  assert.deepEqual(checklistProgress({}), { done: 0, total: 0 });
 });

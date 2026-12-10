@@ -301,7 +301,10 @@ function statusEmail(board, task, today) {
     task.blocked && `- Bloqueo: ${task.blocked}`,
     sprint && `- Sprint: ${sprint.name}`,
     task.points !== "" && task.points != null && `- Puntos de historia: ${task.points}`,
-    task.epic && `- Épica o entrega: ${task.epic}`
+    task.epic && `- Épica o entrega: ${task.epic}`,
+    parentTask(board, task) && `- Subtarea de: ${parentTask(board, task).title}`,
+    subtaskProgress(board, task.id).total && `- Subtareas terminadas: ${subtaskProgress(board, task.id).done} de ${subtaskProgress(board, task.id).total}`,
+    checklistProgress(task).total && `- Lista de chequeo: ${checklistProgress(task).done} de ${checklistProgress(task).total}`
   ].filter(Boolean);
   const name = owner?.name || task.owner;
   const lines = [
@@ -461,6 +464,48 @@ function nextSprint(board, today = localDate(new Date())) {
 
 function nameTaken(names, name) {
   return names.some((item) => normalize(item.trim()) === normalize(name.trim()));
+}
+
+function parentTask(board, task) {
+  return task?.parentId ? board.tasks.find((item) => item.id === task.parentId) ?? null : null;
+}
+
+function isTopLevel(board, task) {
+  return !parentTask(board, task);
+}
+
+function subtasksOf(board, taskId) {
+  return taskId ? board.tasks.filter((task) => task.parentId === taskId) : [];
+}
+
+function subtaskProgress(board, taskId) {
+  const stages = boardStages(board);
+  const items = subtasksOf(board, taskId);
+  const done = items.filter((task) => stages.find((stage) => stage.id === task.stage)?.complete).length;
+  return { done, total: items.length };
+}
+
+function checklistProgress(task) {
+  const items = Array.isArray(task?.checklist) ? task.checklist : [];
+  return { done: items.filter((item) => item.done).length, total: items.length };
+}
+
+function cleanChecklist(items) {
+  return (Array.isArray(items) ? items : [])
+    .map((item) => ({ id: String(item.id || crypto.randomUUID()), text: String(item.text ?? "").trim().slice(0, 200), done: Boolean(item.done) }))
+    .filter((item) => item.text);
+}
+
+function nestedOrder(board, tasks) {
+  const included = new Set(tasks.map((task) => task.id));
+  const result = [];
+  for (const task of tasks) {
+    const parent = parentTask(board, task);
+    if (parent && included.has(parent.id)) continue;
+    result.push(task);
+    for (const child of tasks) if (child.parentId === task.id) result.push(child);
+  }
+  return result;
 }
 
 // ---- src/storage.js ----
@@ -901,7 +946,9 @@ function renderGantt(board, { openTask, reschedule }) {
       row.append(cells, lane);
       body.append(row);
     }
-    for (const item of groupItems) body.append(ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh, links }));
+    const byId = new Map(groupItems.map((item) => [item.task.id, item]));
+    const nested = nestedOrder(board, groupItems.map((item) => item.task)).map((task) => byId.get(task.id));
+    for (const item of nested) body.append(ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh, links }));
   }
   gantt.append(scroller);
   panel.append(gantt, ganttLegend(),
@@ -967,9 +1014,14 @@ function drawDependencies(body, links) {
 function ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh, links }) {
   const { task, stage, status } = item;
   const conflicts = links.filter((link) => link.to.id === task.id && link.conflict);
-  const row = element("div", `gx-row gx-task gx-${status}`);
+  const parent = parentTask(board, task);
+  const row = element("div", `gx-row gx-task gx-${status}${parent ? " gx-sub" : ""}`);
   const cells = element("div", "gx-cells");
   const title = button("gx-title", task.title, () => openTask(task.stage, task));
+  if (parent) {
+    title.prepend(element("span", "gx-sub-mark", "↳ "));
+    title.title = `Subtarea de «${parent.title}»`;
+  }
   title.append(element("small", "", `${stage?.name ?? "Sin estado"} · ${statusLabels[status]}`));
   if (conflicts.length) {
     const warning = element("small", "gx-conflict", `⚠ Conflicto con «${conflicts[0].from.title}»`);
@@ -1378,6 +1430,20 @@ function card(task, stage, today, stageTasks) {
   }
   if (task.points !== "" && task.points != null) meta.append(element("span", "badge", task.points + " pts"));
   if (task.epic) meta.append(element("span", "badge badge-epic", task.epic));
+  const children = subtaskProgress(board, task.id);
+  if (children.total) {
+    const badge = element("span", "badge badge-sub" + (children.done === children.total ? " badge-complete" : ""), `↳ ${children.done}/${children.total}`);
+    badge.title = `Subtareas terminadas: ${children.done} de ${children.total}`;
+    badge.setAttribute("aria-label", badge.title);
+    meta.append(badge);
+  }
+  const checks = checklistProgress(task);
+  if (checks.total) {
+    const badge = element("span", "badge badge-check" + (checks.done === checks.total ? " badge-complete" : ""), `☑ ${checks.done}/${checks.total}`);
+    badge.title = `Lista de chequeo: ${checks.done} de ${checks.total}`;
+    badge.setAttribute("aria-label", badge.title);
+    meta.append(badge);
+  }
   const waiting = pendingPredecessors(board, task);
   if (waiting.length) {
     const badge = element("span", "badge badge-wait", `⛓ Espera ${waiting.length}`);
@@ -1713,21 +1779,37 @@ function renderSidebar(activeBoard, today) {
     const done = board.tasks.filter((task) => stages.find((stage) => stage.id === task.stage)?.complete).length;
     const stageList = element("ul");
     for (const stage of stages) {
-      const tasks = board.tasks.filter((task) => task.stage === stage.id);
+      const tasks = board.tasks.filter((task) => task.stage === stage.id && isTopLevel(board, task));
       const taskList = element("ul");
-      for (const task of tasks) {
-        const item = element("li");
-        const action = button("tree-task", task.title, () => {
+      const treeTask = (task, className) => {
+        const action = button(className, task.title, () => {
           selectBoard(board.id);
-          activeStage = stage.id;
+          if (isTopLevel(board, task)) activeStage = task.stage;
           render();
           closeSidebarOnPhone();
           openTask(task.stage, workspace.boards.find((item) => item.id === board.id).tasks.find((item) => item.id === task.id));
         });
         action.dataset.treeKey = "t:" + task.id;
         action.title = task.title;
-        action.classList.toggle("needs-attention", taskNeedsAttention(task, stage, today));
-        item.append(action);
+        action.classList.toggle("needs-attention", taskNeedsAttention(task, stages.find((item) => item.id === task.stage), today));
+        return action;
+      };
+      for (const task of tasks) {
+        const item = element("li");
+        item.append(treeTask(task, "tree-task"));
+        const children = subtasksOf(board, task.id);
+        if (children.length) {
+          const nested = element("ul", "tree-subtasks");
+          nested.setAttribute("aria-label", "Subtareas de " + task.title);
+          for (const child of children) {
+            const childItem = element("li");
+            const action = treeTask(child, "tree-task tree-sub");
+            action.prepend(element("span", "tree-sub-mark", "↳ "));
+            childItem.append(action);
+            nested.append(childItem);
+          }
+          item.append(nested);
+        }
         taskList.append(item);
       }
       if (!tasks.length) taskList.append(element("li", "tree-empty", "Sin tareas"));
@@ -1780,7 +1862,7 @@ function render(focusStage = false) {
   get("stages").replaceChildren();
   get("columns").replaceChildren();
   for (const [position, stage] of stages.entries()) {
-    const stageTasks = board.tasks.filter((task) => task.stage === stage.id);
+    const stageTasks = board.tasks.filter((task) => task.stage === stage.id && isTopLevel(board, task));
     const tasks = stageTasks.filter((task) => matchesFilters(task, stage, filters, today));
     const tab = button("", `${stage.name} · ${tasks.length}`, () => {
       activeStage = stage.id;
@@ -1837,7 +1919,8 @@ function render(focusStage = false) {
     }
     get("columns").append(column);
   }
-  get("filter-summary").textContent = filters.active ? `Filtros activos · ${board.tasks.filter((task) => matchesFilters(task, boardStages(board).find((item) => item.id === task.stage), filters, today)).length} de ${board.tasks.length} tareas` : "";
+  const topTasks = board.tasks.filter((task) => isTopLevel(board, task));
+  get("filter-summary").textContent = filters.active ? `Filtros activos · ${topTasks.filter((task) => matchesFilters(task, boardStages(board).find((item) => item.id === task.stage), filters, today)).length} de ${topTasks.length} tareas` : "";
   get("clear-filters").hidden = !filters.active;
 }
 
@@ -1889,9 +1972,13 @@ function refreshTaskOwners(board, selected = taskForm.elements.owner.value) {
 function openTask(stage, task) {
   editingTask = { boardId: currentBoard().id, taskId: task?.id, initialOwner: task?.owner ?? "" };
   taskForm.reset();
+  applySectionState();
+  checklistDraft = structuredClone(task?.checklist ?? []);
+  get("checklist-text").value = "";
+  get("subtask-title").value = "";
   get("task-stage").replaceChildren(...boardStages(currentBoard()).map((item) => new Option(item.name, item.id)));
   taskForm.elements.title.setCustomValidity("");
-  get("task-heading").textContent = task ? "Editar tarea" : "Nueva tarea";
+  get("task-heading").textContent = task ? (task.parentId ? "Editar subtarea" : "Editar tarea") : "Nueva tarea";
   get("delete-task").hidden = !task;
   taskForm.elements.title.value = task?.title ?? "";
   taskForm.elements.description.value = task?.description ?? "";
@@ -1912,8 +1999,220 @@ function openTask(stage, task) {
   for (const field of ["blocked", "points", "epic"]) taskForm.elements[field].value = task?.[field] ?? "";
   refreshTaskOwners(currentBoard(), task?.owner ?? "");
   updateStatusEmail();
-  taskDialog.showModal();
+  renderChecklist();
+  renderSubtasks();
+  updateRelationsCount();
+  editingTask.snapshot = taskSnapshot();
+  if (!taskDialog.open) taskDialog.showModal();
 }
+
+// Secciones plegables del editor: se recuerda cuáles dejó abiertas la persona.
+const sectionKey = "pulso.taskSections";
+function sectionState() {
+  try {
+    return JSON.parse(localStorage.getItem(sectionKey)) ?? {};
+  } catch {
+    return {};
+  }
+}
+const sectionDefaults = new Map([...taskForm.querySelectorAll(".task-section")].map((section) => [section.dataset.section, section.open]));
+function applySectionState() {
+  const state = sectionState();
+  for (const section of taskForm.querySelectorAll(".task-section")) {
+    section.open = state[section.dataset.section] ?? sectionDefaults.get(section.dataset.section);
+  }
+}
+for (const section of taskForm.querySelectorAll(".task-section")) {
+  section.addEventListener("toggle", () => {
+    const state = sectionState();
+    state[section.dataset.section] = section.open;
+    try {
+      localStorage.setItem(sectionKey, JSON.stringify(state));
+    } catch {
+      // Sin almacenamiento disponible: el estado solo dura esta sesión.
+    }
+  });
+}
+taskForm.addEventListener("invalid", (event) => {
+  const section = event.target.closest(".task-section");
+  if (section) section.open = true;
+}, true);
+
+function editingBoard() {
+  return workspace.boards.find((item) => item.id === editingTask?.boardId);
+}
+
+function editingStoredTask() {
+  return editingBoard()?.tasks.find((item) => item.id === editingTask?.taskId);
+}
+
+function taskSnapshot() {
+  const values = [...new FormData(taskForm)].filter(([key]) => key !== "dependsOn");
+  return JSON.stringify([values, [...taskForm.elements.dependsOn.selectedOptions].map((option) => option.value), cleanChecklist(checklistDraft)]);
+}
+
+function taskChanged() {
+  return !editingTask?.taskId || taskSnapshot() !== editingTask.snapshot;
+}
+
+function updateRelationsCount() {
+  const count = taskForm.elements.dependsOn.selectedOptions.length + (taskForm.elements.epic.value.trim() ? 1 : 0);
+  get("relations-count").textContent = count ? `(${count})` : "";
+}
+taskForm.elements.dependsOn.addEventListener("change", updateRelationsCount);
+taskForm.elements.epic.addEventListener("input", updateRelationsCount);
+
+// Lista de chequeo: se edita como borrador y se guarda con la tarea.
+let checklistDraft = [];
+function renderChecklist(focusId) {
+  const list = get("checklist");
+  list.replaceChildren();
+  for (const item of checklistDraft) {
+    const row = element("li", item.done ? "check-item done" : "check-item");
+    const box = element("input");
+    box.type = "checkbox";
+    box.checked = item.done;
+    box.setAttribute("aria-label", "Hecho: " + (item.text || "elemento"));
+    box.addEventListener("change", () => {
+      item.done = box.checked;
+      row.classList.toggle("done", item.done);
+      updateChecklistProgress();
+    });
+    const text = element("input", "check-text");
+    text.value = item.text;
+    text.maxLength = 200;
+    text.setAttribute("aria-label", "Elemento de la lista de chequeo");
+    text.addEventListener("input", () => {
+      item.text = text.value;
+      box.setAttribute("aria-label", "Hecho: " + (item.text || "elemento"));
+    });
+    text.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        get("checklist-text").focus();
+      }
+    });
+    const remove = button("quiet check-remove", "×", () => {
+      const position = checklistDraft.indexOf(item);
+      checklistDraft.splice(position, 1);
+      renderChecklist(checklistDraft[Math.min(position, checklistDraft.length - 1)]?.id ?? "new");
+    });
+    remove.setAttribute("aria-label", "Quitar: " + (item.text || "elemento"));
+    remove.title = "Quitar elemento";
+    row.append(box, text, remove);
+    list.append(row);
+    if (item.id === focusId) text.focus();
+  }
+  if (focusId === "new") get("checklist-text").focus();
+  updateChecklistProgress();
+}
+
+function updateChecklistProgress() {
+  const { done, total } = checklistProgress({ checklist: checklistDraft });
+  get("checklist-count").textContent = total ? `(${done}/${total})` : "";
+  get("checklist-bar").style.width = total ? Math.round(done / total * 100) + "%" : "0";
+  get("checklist-bar").parentElement.hidden = !total;
+}
+
+function addChecklistItem() {
+  const input = get("checklist-text");
+  const text = input.value.trim();
+  if (!text) {
+    input.focus();
+    return;
+  }
+  checklistDraft.push({ id: crypto.randomUUID(), text, done: false });
+  input.value = "";
+  renderChecklist();
+  input.focus();
+}
+get("add-check").addEventListener("click", addChecklistItem);
+get("checklist-text").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  addChecklistItem();
+});
+
+// Subtareas: tareas completas enlazadas a la principal con parentId (un solo nivel).
+function renderSubtasks() {
+  const board = editingBoard();
+  const task = editingStoredTask();
+  const parent = parentTask(board, task);
+  const section = get("subtasks-section");
+  const parentLine = get("task-parent");
+  section.hidden = Boolean(parent);
+  parentLine.hidden = !parent;
+  parentLine.replaceChildren();
+  if (parent) {
+    parentLine.append("Subtarea de ", button("link-button", "«" + parent.title + "»", () => switchTask(parent.id)));
+    return;
+  }
+  const stages = boardStages(board);
+  const children = subtasksOf(board, task?.id);
+  const list = get("subtask-list");
+  list.replaceChildren(...children.map((child) => {
+    const stage = stages.find((item) => item.id === child.stage);
+    const row = element("li", stage?.complete ? "subtask done" : "subtask");
+    const open = button("subtask-open", "", () => switchTask(child.id));
+    open.append(element("span", "subtask-mark", stage?.complete ? "✓" : "○"), element("span", "subtask-name", child.title));
+    const details = [stage?.name ?? "Sin estado", child.owner, child.due && dateFormat.format(new Date(child.due + "T00:00:00")).replace(/ de \d{4}$/, "")].filter(Boolean);
+    open.append(element("small", "subtask-meta", details.join(" · ")));
+    open.title = "Abrir subtarea: " + child.title;
+    row.append(open);
+    return row;
+  }));
+  const progress = subtaskProgress(board, task?.id);
+  get("subtasks-count").textContent = progress.total ? `(${progress.done}/${progress.total})` : "";
+  get("subtask-hint").textContent = task
+    ? "Cada subtarea tiene los mismos campos que una tarea. Púlsala para editarla."
+    : "Al añadir la primera subtarea se guarda esta tarea.";
+}
+
+function switchTask(taskId) {
+  if (taskChanged() && !saveTask(null, { stay: true })) return;
+  const board = editingBoard();
+  const task = board?.tasks.find((item) => item.id === taskId);
+  if (!task) return;
+  openTask(task.stage, task);
+  taskForm.elements.title.focus();
+}
+
+function addSubtask() {
+  const input = get("subtask-title");
+  const title = input.value.trim();
+  if (!title) {
+    input.focus();
+    return;
+  }
+  if (taskChanged() && !saveTask(null, { stay: true })) return;
+  const { boardId, taskId } = editingTask;
+  const id = crypto.randomUUID();
+  if (!commit((next) => {
+    const board = next.boards.find((item) => item.id === boardId);
+    const parent = board.tasks.find((item) => item.id === taskId);
+    if (!parent) throw new Error("La tarea principal ya no existe");
+    const stage = boardStages(board)[0].id;
+    const child = { id, title, description: "", stage, parentId: parent.id, sprintId: parent.sprintId ?? defaultSprintFor(board),
+      owner: parent.owner ?? "", epic: parent.epic ?? "", priority: "", startDate: "", due: "", blocked: "", points: "", dependsOn: [], checklist: [] };
+    recordStage(child, stage, boardStages(board));
+    board.tasks.push(child);
+  })) {
+    alert(get("status").textContent);
+    return;
+  }
+  input.value = "";
+  render();
+  renderSubtasks();
+  updateStatusEmail();
+  get("move-status").textContent = `Se añadió la subtarea «${title}».`;
+  input.focus();
+}
+get("add-subtask").addEventListener("click", addSubtask);
+get("subtask-title").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  addSubtask();
+});
 
 function updateStatusEmail() {
   const link = get("email-task");
@@ -2085,19 +2384,20 @@ function trimmedValue(input) {
   return value;
 }
 
-function saveTask(event) {
-  event.preventDefault();
+function saveTask(event, { stay = false } = {}) {
+  event?.preventDefault();
   const title = trimmedValue(taskForm.elements.title);
-  if (!title) return;
+  if (!title) return false;
   const values = Object.fromEntries(new FormData(taskForm));
   if (values.startDate && values.due && values.startDate > values.due) {
     taskForm.elements.due.setCustomValidity("El vencimiento debe ser igual o posterior al inicio previsto.");
+    taskForm.elements.due.closest(".task-section").open = true;
     taskForm.elements.due.reportValidity();
-    return;
+    return false;
   }
   const { boardId, taskId, initialOwner } = editingTask;
   const task = { ...values, title, description: values.description.trim(), id: taskId ?? crypto.randomUUID(),
-    dependsOn: [...taskForm.elements.dependsOn.selectedOptions].map((option) => option.value) };
+    dependsOn: [...taskForm.elements.dependsOn.selectedOptions].map((option) => option.value), checklist: cleanChecklist(checklistDraft) };
   for (const field of ["owner", "blocked", "epic"]) task[field] = task[field].trim();
   if (!commit((next) => {
     const board = next.boards.find((item) => item.id === boardId);
@@ -2114,18 +2414,32 @@ function saveTask(event) {
     }
     const index = board.tasks.findIndex((item) => item.id === taskId);
     if (index < 0) throw new Error("La tarea ya no existe");
-    if (values.owner.trim() === initialOwner) task.owner = board.tasks[index].owner ?? "";
-    recordStage(task, task.stage, boardStages(board), board.tasks[index].history);
+    const previous = board.tasks[index];
+    if (values.owner.trim() === initialOwner) task.owner = previous.owner ?? "";
+    Object.assign(task, { ...previous, ...task });
+    recordStage(task, task.stage, boardStages(board), previous.history);
     board.tasks[index] = task;
   })) {
     alert(get("status").textContent);
-    return;
+    return false;
   }
-  activeStage = task.stage;
+  const saved = workspace.boards.find((item) => item.id === boardId).tasks.find((item) => item.id === task.id);
+  if (isTopLevel(workspace.boards.find((item) => item.id === boardId), saved)) activeStage = saved.stage;
   get("search").value = "";
+  if (stay) {
+    editingTask.taskId = saved.id;
+    editingTask.initialOwner = saved.owner ?? "";
+    editingTask.snapshot = taskSnapshot();
+    get("task-heading").textContent = saved.parentId ? "Editar subtarea" : "Editar tarea";
+    get("delete-task").hidden = false;
+    render();
+    updateStatusEmail();
+    return true;
+  }
   taskDialog.close();
   render();
   get("new-task").focus();
+  return true;
 }
 
 function renderStageEditors(focusId) {
@@ -2293,20 +2607,31 @@ for (const name of ["startDate", "due"]) {
   taskForm.elements[name].addEventListener("input", () => taskForm.elements.due.setCustomValidity(""));
 }
 get("delete-task").addEventListener("click", () => {
-  if (!confirm("¿Eliminar esta tarea?")) return;
   const { boardId, taskId } = editingTask;
+  const current = editingBoard();
+  const parent = parentTask(current, editingStoredTask());
+  const children = subtasksOf(current, taskId).length;
+  const question = parent ? "¿Eliminar esta subtarea?"
+    : children ? `¿Eliminar esta tarea y sus ${children} ${children === 1 ? "subtarea" : "subtareas"}?` : "¿Eliminar esta tarea?";
+  if (!confirm(question)) return;
   if (!commit((next) => {
     const board = next.boards.find((item) => item.id === boardId);
-    board.tasks = board.tasks.filter((task) => task.id !== taskId);
+    const removed = new Set([taskId, ...subtasksOf(board, taskId).map((task) => task.id)]);
+    board.tasks = board.tasks.filter((task) => !removed.has(task.id));
     for (const task of board.tasks) {
-      if (task.dependsOn?.includes(taskId)) task.dependsOn = task.dependsOn.filter((id) => id !== taskId);
+      if (task.dependsOn?.some((id) => removed.has(id))) task.dependsOn = task.dependsOn.filter((id) => !removed.has(id));
     }
   })) {
     alert(get("status").textContent);
     return;
   }
-  taskDialog.close();
   render();
+  const stillThere = parent && editingBoard()?.tasks.find((item) => item.id === parent.id);
+  if (stillThere) {
+    openTask(stillThere.stage, stillThere);
+    return;
+  }
+  taskDialog.close();
   get("new-task").focus();
 });
 boardForm.elements.appIcon.addEventListener("change", (event) => {

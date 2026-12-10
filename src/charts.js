@@ -1,7 +1,7 @@
 // Vistas del dashboard: burndown, burnup, CFD, roadmap y Gantt.
 import { get, element, button } from "./dom.js";
 import {
-  boardStages, daysBetween, dependencyLinks, durationNumber, initials, localDate, normalize, shiftDate, sprintTimeline, statusLabels, taskProgress, taskStatus
+  boardStages, daysBetween, dependencyLinks, durationNumber, initials, localDate, nestedOrder, normalize, parentTask, shiftDate, sprintTimeline, statusLabels, taskProgress, taskStatus
 } from "./model.js";
 
 const chartColors = ["#6346ca", "#087c71", "#b05b14", "#216bbb", "#bd4576", "#617d22", "#7052a0"];
@@ -394,7 +394,9 @@ export function renderGantt(board, { openTask, reschedule }) {
       row.append(cells, lane);
       body.append(row);
     }
-    for (const item of groupItems) body.append(ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh, links }));
+    const byId = new Map(groupItems.map((item) => [item.task.id, item]));
+    const nested = nestedOrder(board, groupItems.map((item) => item.task)).map((task) => byId.get(task.id));
+    for (const item of nested) body.append(ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh, links }));
   }
   gantt.append(scroller);
   panel.append(gantt, ganttLegend(),
@@ -460,9 +462,14 @@ function drawDependencies(body, links) {
 function ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh, links }) {
   const { task, stage, status } = item;
   const conflicts = links.filter((link) => link.to.id === task.id && link.conflict);
-  const row = element("div", `gx-row gx-task gx-${status}`);
+  const parent = parentTask(board, task);
+  const row = element("div", `gx-row gx-task gx-${status}${parent ? " gx-sub" : ""}`);
   const cells = element("div", "gx-cells");
   const title = button("gx-title", task.title, () => openTask(task.stage, task));
+  if (parent) {
+    title.prepend(element("span", "gx-sub-mark", "↳ "));
+    title.title = `Subtarea de «${parent.title}»`;
+  }
   title.append(element("small", "", `${stage?.name ?? "Sin estado"} · ${statusLabels[status]}`));
   if (conflicts.length) {
     const warning = element("small", "gx-conflict", `⚠ Conflicto con «${conflicts[0].from.title}»`);

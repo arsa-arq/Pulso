@@ -24,6 +24,12 @@ Debajo de la búsqueda puedes filtrar por responsable, por prioridad o ver solo 
 
 En el formulario de la tarea, el botón **＋** junto a Estado, Responsable, Sprint y Prioridad crea una opción nueva sin salir de la tarea: un estado (y si cuenta como hecho), un responsable (nombre, correo opcional y color), un sprint (Pulso propone la semana siguiente) o una prioridad propia del tablero, además de Alta, Media y Baja. La opción se guarda en el tablero al momento y queda elegida en la tarea; guarda la tarea para aplicarla. Pulso no deja crear nombres repetidos.
 
+El editor de tareas está dividido en secciones que se pliegan con un clic: General, Planificación, Responsable y bloqueo, Relaciones, Subtareas y Lista de chequeo. Pulso recuerda en este navegador qué secciones dejaste abiertas.
+
+**Subtareas.** En la sección Subtareas escribe un título y pulsa Enter o **＋ Añadir subtarea**. Cada subtarea es una tarea completa (estado, sprint, fechas, prioridad, responsable, dependencias y su propia lista de chequeo) anidada a la principal; hereda el sprint, el responsable y la épica. Púlsala para editarla y usa el enlace «Subtarea de …» para volver; los cambios pendientes se guardan al cambiar de tarea. En el tablero solo se ven las tareas principales, con el avance «↳ 2/3»; en el menú lateral y en el Gantt las subtareas aparecen debajo de su tarea. Al eliminar una tarea principal también se eliminan sus subtareas.
+
+**Lista de chequeo.** Añade elementos con Enter, márcalos, edita su texto o quítalos con ×. La barra muestra el avance, que también aparece en la tarjeta («☑ 1/4») y en el correo de estado. Se guarda al guardar la tarea.
+
 En el formulario de la tarea, **Depende de** permite elegir las tareas que deben terminar antes (Ctrl o Mayús + clic para varias). Pulso no deja crear dependencias circulares. La tarjeta muestra **⛓ Espera N** mientras alguna de esas tareas siga sin terminar.
 
 En una tarea guardada, **Enviar estado por Gmail** abre Gmail en una pestaña nueva, con la cuenta que tengas iniciada en el navegador, y un mensaje ya escrito para el responsable: estado, vencimiento (y si está vencida), bloqueo, sprint, prioridad y demás datos guardados. Tú revisas y envías el correo. El responsable debe tener correo en **Configurar tablero › Responsables**.

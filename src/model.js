@@ -278,7 +278,10 @@ export function statusEmail(board, task, today) {
     task.blocked && `- Bloqueo: ${task.blocked}`,
     sprint && `- Sprint: ${sprint.name}`,
     task.points !== "" && task.points != null && `- Puntos de historia: ${task.points}`,
-    task.epic && `- Épica o entrega: ${task.epic}`
+    task.epic && `- Épica o entrega: ${task.epic}`,
+    parentTask(board, task) && `- Subtarea de: ${parentTask(board, task).title}`,
+    subtaskProgress(board, task.id).total && `- Subtareas terminadas: ${subtaskProgress(board, task.id).done} de ${subtaskProgress(board, task.id).total}`,
+    checklistProgress(task).total && `- Lista de chequeo: ${checklistProgress(task).done} de ${checklistProgress(task).total}`
   ].filter(Boolean);
   const name = owner?.name || task.owner;
   const lines = [
@@ -438,4 +441,46 @@ export function nextSprint(board, today = localDate(new Date())) {
 
 export function nameTaken(names, name) {
   return names.some((item) => normalize(item.trim()) === normalize(name.trim()));
+}
+
+export function parentTask(board, task) {
+  return task?.parentId ? board.tasks.find((item) => item.id === task.parentId) ?? null : null;
+}
+
+export function isTopLevel(board, task) {
+  return !parentTask(board, task);
+}
+
+export function subtasksOf(board, taskId) {
+  return taskId ? board.tasks.filter((task) => task.parentId === taskId) : [];
+}
+
+export function subtaskProgress(board, taskId) {
+  const stages = boardStages(board);
+  const items = subtasksOf(board, taskId);
+  const done = items.filter((task) => stages.find((stage) => stage.id === task.stage)?.complete).length;
+  return { done, total: items.length };
+}
+
+export function checklistProgress(task) {
+  const items = Array.isArray(task?.checklist) ? task.checklist : [];
+  return { done: items.filter((item) => item.done).length, total: items.length };
+}
+
+export function cleanChecklist(items) {
+  return (Array.isArray(items) ? items : [])
+    .map((item) => ({ id: String(item.id || crypto.randomUUID()), text: String(item.text ?? "").trim().slice(0, 200), done: Boolean(item.done) }))
+    .filter((item) => item.text);
+}
+
+export function nestedOrder(board, tasks) {
+  const included = new Set(tasks.map((task) => task.id));
+  const result = [];
+  for (const task of tasks) {
+    const parent = parentTask(board, task);
+    if (parent && included.has(parent.id)) continue;
+    result.push(task);
+    for (const child of tasks) if (child.parentId === task.id) result.push(child);
+  }
+  return result;
 }
