@@ -50,6 +50,16 @@ Los datos se guardan en el perfil del navegador, en IndexedDB. La primera vez qu
 
 **Descargar copia de los tableros** exporta un JSON con fecha (`pulso-tableros-AAAA-MM-DD.json`). **Importar copia** restaura un JSON exportado. Pulso valida el archivo, pide confirmación y antes descarga una copia de los datos actuales (`pulso-antes-de-importar-…`). La importación reemplaza todos los tableros. Las pestañas abiertas de Pulso se sincronizan entre sí. Para revisar el diseño móvil durante la etapa local, activa la vista de dispositivo en las herramientas de desarrollo del navegador.
 
+### Informes
+
+El botón **Informes**, abajo a la derecha, abre el informe gerencial con la ejecución de los proyectos (cada tablero es un proyecto), con fecha de corte de hoy:
+
+- Indicadores generales: actividades, avance, en curso, vencidas y bloqueos.
+- **Estatus de las actividades** por proyecto: estado general (Al día, Requiere atención, Completado), avance, sin iniciar, en curso, terminadas, vencidas y bloqueos, más el conteo por cada estado del tablero. Cuenta las tareas principales.
+- **Bloqueos**: cada actividad abierta con motivo de bloqueo (incluidas subtareas), con proyecto, responsable, estado y vencimiento.
+
+Puedes ver todos los proyectos o uno solo, y **Imprimir o guardar PDF** genera una versión limpia para compartir.
+
 ## Publicación (pendiente de decidir)
 
 Por ahora Pulso funciona solo como web local y no usa service worker. Ya están preparados el manifiesto (`dist/manifest.webmanifest`) y los iconos (`dist/icons/`). Si más adelante se publica con HTTPS, bastará con añadir un service worker para instalarla y usarla sin conexión. Mientras tanto, para pasar tableros entre dispositivos, usa **Descargar copia** e **Importar copia**.

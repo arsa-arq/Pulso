@@ -4,7 +4,7 @@ import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
   stageDelays, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nextSprint, nameTaken, dependencyOptions, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
-  checklistProgress, cleanChecklist, shareOwners, isTopLevel, parentTask, subtaskProgress, subtasksOf
+  checklistProgress, cleanChecklist, shareOwners, managementReport, healthLabels, isTopLevel, parentTask, subtaskProgress, subtasksOf
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { renderGantt, renderRoadmap, renderSprintChart } from "./charts.js";
@@ -1786,3 +1786,115 @@ navigator.serviceWorker?.getRegistrations?.().then((registrations) => {
 }).catch(() => {});
 if (window.caches) caches.keys().then((keys) => keys.filter((key) => key.startsWith("pulso-")).forEach((key) => caches.delete(key))).catch(() => {});
 start();
+
+
+// Informes gerenciales: resumen de ejecución de los proyectos (tableros).
+const reportDialog = get("report-dialog");
+function cell(tag, text, className = "") {
+  return element(tag, className, text);
+}
+function reportTable(headers, rows, caption) {
+  const table = element("table", "report-table");
+  table.append(element("caption", "", caption));
+  const head = element("tr");
+  head.append(...headers.map(([label, className]) => { const th = cell("th", label, className); th.scope = "col"; return th; }));
+  table.append(element("thead"), element("tbody"));
+  table.tHead.append(head);
+  table.tBodies[0].append(...rows);
+  const wrap = element("div", "report-scroll");
+  wrap.append(table);
+  return wrap;
+}
+function renderReport() {
+  const today = localDate(new Date());
+  const full = managementReport(workspace, today);
+  const picker = get("report-project");
+  const chosen = picker.value;
+  picker.replaceChildren(new Option("Todos", ""), ...workspace.boards.map((board) => new Option(board.name, board.id)));
+  picker.value = workspace.boards.some((board) => board.id === chosen) ? chosen : "";
+  const projects = picker.value ? full.projects.filter((project) => project.id === picker.value) : full.projects;
+  const totals = picker.value ? managementReport({ boards: workspace.boards.filter((board) => board.id === picker.value) }, today).totals : full.totals;
+  get("report-date").textContent = "Corte al " + dateFormat.format(new Date(today + "T00:00:00")) + (picker.value ? "" : ` · ${totals.projects} ${totals.projects === 1 ? "proyecto" : "proyectos"}`);
+  const body = get("report-body");
+  body.replaceChildren();
+
+  const kpis = element("div", "report-kpis");
+  for (const [label, value, note] of [
+    ["Actividades", totals.total, `${totals.done} terminadas`],
+    ["Avance", totals.percent + " %", "actividades terminadas"],
+    ["En curso", totals.progress, `${totals.pending} sin iniciar`],
+    ["Vencidas", totals.overdue, "abiertas con fecha pasada"],
+    ["Bloqueos", totals.blocks, "actividades bloqueadas"]
+  ]) {
+    const box = element("div", "report-kpi");
+    box.append(element("span", "report-kpi-label", label), element("strong", "", String(value)), element("small", "", note));
+    box.classList.toggle("alert", (label === "Bloqueos" || label === "Vencidas") && value > 0);
+    kpis.append(box);
+  }
+  body.append(kpis);
+
+  const statusRows = projects.map((project) => {
+    const row = element("tr");
+    const name = element("th", "", project.name);
+    name.scope = "row";
+    if (project.sprint) name.append(element("small", "report-sub", "Sprint activo: " + project.sprint));
+    const health = element("td");
+    health.append(element("span", "report-health health-" + project.health, healthLabels[project.health]));
+    const progress = element("td");
+    const bar = element("span", "report-progress");
+    const meter = element("span", "report-meter");
+    const fill = element("span");
+    fill.style.width = project.percent + "%";
+    meter.append(fill);
+    bar.append(meter, element("span", "num", project.percent + " %"));
+    progress.append(bar);
+    row.append(name, health, progress,
+      cell("td", project.total, "num"), cell("td", project.pending, "num"), cell("td", project.progress, "num"), cell("td", project.done, "num"),
+      cell("td", project.overdue, "num" + (project.overdue ? " warn" : "")), cell("td", project.blocks.length, "num" + (project.blocks.length ? " warn" : "")));
+    return row;
+  });
+  const statusSection = element("section", "report-section");
+  statusSection.append(element("h3", "", "Estatus de las actividades"),
+    reportTable([["Proyecto"], ["Estado general"], ["Avance"], ["Total", "num"], ["Sin iniciar", "num"], ["En curso", "num"], ["Terminadas", "num"], ["Vencidas", "num"], ["Bloqueos", "num"]],
+      statusRows, "Actividades principales por proyecto. Sin iniciar: en el primer estado del tablero."));
+  const detail = element("div", "report-stages");
+  for (const project of projects) {
+    if (!project.total) continue;
+    const line = element("p", "", "");
+    line.append(element("strong", "", project.name + ": "), project.stages.map((stage) => `${stage.name} ${stage.count}`).join(" · "));
+    detail.append(line);
+  }
+  if (detail.childElementCount) statusSection.append(element("h4", "", "Por estado del tablero"), detail);
+  body.append(statusSection);
+
+  const blockSection = element("section", "report-section");
+  blockSection.append(element("h3", "", "Bloqueos"));
+  const blocks = projects.flatMap((project) => project.blocks.map((block) => ({ ...block, project: project.name })));
+  if (!blocks.length) {
+    blockSection.append(element("p", "report-empty", "No hay actividades bloqueadas."));
+  } else {
+    blockSection.append(reportTable([["Proyecto"], ["Actividad"], ["Motivo del bloqueo"], ["Responsable"], ["Estado"], ["Vencimiento"]],
+      blocks.map((block) => {
+        const row = element("tr");
+        const title = element("td", "", block.title);
+        if (block.parent) title.append(element("small", "report-sub", "Subtarea de " + block.parent));
+        const due = block.due ? dateFormat.format(new Date(block.due + "T00:00:00")) : "—";
+        row.append(cell("td", block.project), title, cell("td", block.reason), cell("td", block.owner || "Sin responsable"), cell("td", block.stage),
+          cell("td", due, block.due && block.due < today ? "warn" : ""));
+        return row;
+      }), "Actividades abiertas con un motivo de bloqueo registrado."));
+  }
+  body.append(blockSection);
+  body.append(element("p", "report-foot", "Generado por Pulso con los datos guardados en este navegador."));
+}
+get("open-reports").addEventListener("click", () => {
+  renderReport();
+  reportDialog.showModal();
+});
+get("report-project").addEventListener("change", renderReport);
+get("print-report").addEventListener("click", () => {
+  document.body.classList.add("printing-report");
+  window.print();
+});
+window.addEventListener("afterprint", () => document.body.classList.remove("printing-report"));
+reportDialog.querySelector(".close").addEventListener("click", () => reportDialog.close());

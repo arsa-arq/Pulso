@@ -508,3 +508,42 @@ export function shareOwners(data) {
   for (const board of data.boards) board.owners = structuredClone(list);
   return JSON.stringify([data.owners, data.boards.map((board) => board.owners)]) !== before;
 }
+
+// Informe gerencial: resumen de ejecución por tablero (proyecto).
+export function managementReport(data, today) {
+  const projects = data.boards.map((board) => {
+    const stages = boardStages(board);
+    const stageOf = (task) => stages.find((stage) => stage.id === task.stage);
+    const activities = board.tasks.filter((task) => isTopLevel(board, task));
+    const first = stages[0]?.id;
+    const counts = { pending: 0, progress: 0, done: 0 };
+    for (const task of activities) {
+      const stage = stageOf(task);
+      if (stage?.complete) counts.done += 1;
+      else if (task.stage === first) counts.pending += 1;
+      else counts.progress += 1;
+    }
+    const open = (task) => !stageOf(task)?.complete;
+    const overdue = activities.filter((task) => open(task) && task.due && task.due < today).length;
+    const blocks = board.tasks.filter((task) => open(task) && String(task.blocked ?? "").trim()).map((task) => ({
+      id: task.id, title: task.title, reason: task.blocked.trim(), owner: task.owner || "", stage: stageOf(task)?.name ?? "Sin estado",
+      due: task.due || "", parent: parentTask(board, task)?.title ?? ""
+    }));
+    const total = activities.length;
+    const percent = total ? Math.round(counts.done / total * 100) : 0;
+    const health = !total ? "empty" : counts.done === total ? "done" : blocks.length || overdue ? "attention" : "ontrack";
+    const sprint = board.sprints?.find((item) => item.id === board.activeSprintId);
+    return { id: board.id, name: board.name, total, ...counts, overdue, blocks, percent, health, sprint: sprint?.name ?? "",
+      stages: stages.map((stage) => ({ name: stage.name, complete: Boolean(stage.complete), count: activities.filter((task) => task.stage === stage.id).length })) };
+  });
+  const sum = (key) => projects.reduce((total, project) => total + project[key], 0);
+  const total = sum("total");
+  return {
+    date: today,
+    projects,
+    totals: { projects: projects.length, total, done: sum("done"), progress: sum("progress"), pending: sum("pending"), overdue: sum("overdue"),
+      blocks: projects.reduce((count, project) => count + project.blocks.length, 0), percent: total ? Math.round(sum("done") / total * 100) : 0 }
+  };
+}
+
+export const healthLabels = { ontrack: "Al día", attention: "Requiere atención", done: "Completado", empty: "Sin actividades" };

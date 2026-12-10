@@ -152,6 +152,7 @@
     <button id="import" class="quiet backup" type="button"><span class="icon" aria-hidden="true">↑</span>Importar copia</button>
     <input id="import-file" type="file" accept="application/json,.json" hidden>
     <button id="install" class="quiet backup" type="button" hidden><span class="icon" aria-hidden="true">⤓</span>Instalar Pulso en este dispositivo</button>
+    <button id="open-reports" class="primary reports-button" type="button"><span class="icon" aria-hidden="true">▤</span>Informes</button>
   </footer>
   </div>
   </div>
@@ -224,6 +225,19 @@
       <footer class="dialog-actions"><a id="email-task" class="quiet button-link" target="_blank" rel="noopener noreferrer" aria-describedby="email-task-hint"><span class="icon" aria-hidden="true">✉</span>Enviar estado por Gmail</a><button id="delete-task" type="button" class="danger">Eliminar</button><button class="primary">Guardar tarea</button></footer>
       <small id="email-task-hint" class="email-hint"></small>
     </form>
+  </dialog>
+  <dialog id="report-dialog" class="report-dialog" aria-labelledby="report-heading">
+    <div class="report-shell">
+      <header class="dialog-heading report-heading">
+        <div><h2 id="report-heading">Informe gerencial</h2><p id="report-date" class="report-date"></p></div>
+        <div class="report-tools">
+          <label class="report-filter">Proyecto <select id="report-project"></select></label>
+          <button id="print-report" type="button" class="quiet">Imprimir o guardar PDF</button>
+          <button type="button" class="quiet close" aria-label="Cerrar">×</button>
+        </div>
+      </header>
+      <div id="report-body"></div>
+    </div>
   </dialog>
   <dialog id="board-dialog" aria-labelledby="board-heading">
     <form id="board-form">

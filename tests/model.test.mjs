@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
-  subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners
+  subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -312,4 +312,23 @@ test("responsables: un directorio común para todos los tableros, sin duplicados
   data.boards.push({ id: "4", name: "Nuevo", tasks: [] });
   shareOwners(data);
   assert.equal(data.boards[3].owners.length, 2);
+});
+
+test("informe gerencial: estatus de actividades y bloqueos por proyecto", () => {
+  const board = newBoard("Proyecto X", "2026-03-02");
+  board.tasks = [
+    { id: "1", title: "A", stage: "todo" },
+    { id: "2", title: "B", stage: "doing", blocked: "Falta proveedor", owner: "Ana", due: "2026-03-01" },
+    { id: "3", title: "C", stage: "done", blocked: "ya no cuenta" },
+    { id: "4", title: "Hija", stage: "todo", parentId: "1", blocked: "Espera firma" }
+  ];
+  const empty = newBoard("Vacío", "2026-03-02");
+  const report = managementReport({ boards: [board, empty] }, "2026-03-05");
+  const [project, second] = report.projects;
+  assert.deepEqual([project.total, project.pending, project.progress, project.done, project.overdue, project.percent], [3, 1, 1, 1, 1, 33]);
+  assert.deepEqual(project.blocks.map((item) => [item.title, item.parent]), [["B", ""], ["Hija", "A"]]);
+  assert.equal(project.health, "attention");
+  assert.equal(second.health, "empty");
+  assert.equal(report.totals.blocks, 2);
+  assert.equal(report.totals.total, 3);
 });
