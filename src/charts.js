@@ -1,50 +1,18 @@
 // Vistas del dashboard: burndown, burnup, CFD, roadmap y Gantt.
 import { get, element, button } from "./dom.js";
 import {
-  boardStages, daysBetween, isWorkingDay, dependencyLinks, durationNumber, initials, localDate, nestedOrder, normalize, taskOwners, epicName, parentTask, shiftDate, sprintTimeline, sprintInsights, statusLabels, taskProgress, taskStatus
+  boardStages, daysBetween, isWorkingDay, dependencyLinks, durationNumber, initials, localDate, nestedOrder, normalize, taskOwners, epicName, parentTask, shiftDate, sprintInsights, cfdInsights, roadmapData, kindLabels, statusLabels, taskProgress, taskStatus
 } from "./model.js";
 
-const chartColors = ["#6346ca", "#087c71", "#b05b14", "#216bbb", "#bd4576", "#617d22", "#7052a0"];
 
 export function renderSprintChart(board, sprint, view, calendar) {
   const panel = get("report-content");
   if (!sprint) {
-    panel.append(element("p", "chart-note", "Crea o selecciona un sprint para ver el gráfico."));
+    panel.append(element("p", "chart-note", "Crea o selecciona un sprint (arriba, en «Sprint») para ver el gráfico."));
     return;
   }
-  if (view === "burndown" || view === "burnup") {
-    renderSprintReport(panel, board, sprint, view, calendar);
-    return;
-  }
-  const { states, days, initialRemaining, observed } = sprintTimeline(board, sprint);
-  if (!observed) {
-    panel.append(element("p", "chart-note", "El sprint aún no tiene trabajo registrado para este periodo. Asigna tareas al sprint desde sus tarjetas."));
-    return;
-  }
-  const actual = (fn) => days.map((day) => day.scope === null ? null : fn(day));
-  let series;
-  let note;
-  if (view === "burndown") {
-    series = [
-      { name: "Trabajo restante", values: actual((day) => day.scope - day.done) },
-      { name: "Guía ideal", values: days.map((_, index) => initialRemaining * (1 - index / (days.length - 1))) }
-    ];
-    note = "Puntos de historia. La guía parte del trabajo pendiente al inicio, o al cierre del primer día si se incorporó ese día.";
-  } else if (view === "burnup") {
-    series = [
-      { name: "Alcance comprometido", values: actual((day) => day.scope) },
-      { name: "Trabajo completado", values: actual((day) => day.done) }
-    ];
-    note = "Puntos de historia. Agregar, retirar o reestimar tareas cambia el alcance desde ese día.";
-  } else {
-    series = Array.from(states, ([id, name]) => ({ name, values: actual((day) => day.counts.get(id) ?? 0) }));
-    note = "Tareas por estado al cierre de cada día. La banda que se ensancha muestra acumulación en ese estado.";
-  }
-  if (view !== "cfd") {
-    note += " Las tareas sin estimación aportan 0 puntos.";
-  }
-  panel.append(element("p", "chart-note", note));
-  drawChart(panel, days, series, view === "cfd", view === "burndown");
+  if (view === "cfd") renderCfdReport(panel, board, sprint, calendar);
+  else renderSprintReport(panel, board, sprint, view, calendar);
 }
 
 // ---- Burndown y Burnup: indicadores, estado, gráfico con ayuda y detalle ----
@@ -95,7 +63,7 @@ function statusSentence(info, sprint) {
   return `El sprint empieza el ${chartShortDay.format(asDay(sprint.start))}.`;
 }
 
-function kpiTile(label, value, help, tone = "") {
+export function kpiTile(label, value, help, tone = "") {
   const tile = element("div", "sprint-kpi" + (tone ? " " + tone : ""));
   tile.append(element("span", "sprint-kpi-label", label), element("strong", "sprint-kpi-value", value), element("small", "sprint-kpi-help", help));
   return tile;
@@ -293,6 +261,187 @@ function drawSprintSvg(info, series, burndown) {
   return box;
 }
 
+export function reportStatus(tone, icon, label, text) {
+  const status = element("p", "sprint-status " + tone);
+  status.setAttribute("role", "status");
+  status.append(element("strong", "", `${icon} ${label}.`), " " + text);
+  return status;
+}
+
+export function reportHelp(title, lines, warning = "") {
+  const help = element("details", "chart-help");
+  help.append(element("summary", "", "ⓘ " + title));
+  const list = element("ul");
+  list.append(...lines.map((line) => element("li", "", line)));
+  if (warning) list.append(element("li", "chart-help-warn", warning));
+  help.append(list);
+  return help;
+}
+
+// ---- Flujo acumulado ----
+const stagePalette = ["#6346ca", "#c2570c", "#216bbb", "#bd4576"];
+
+function renderCfdReport(panel, board, sprint, calendar) {
+  const info = cfdInsights(board, sprint, calendar);
+  if (!info.observed) {
+    panel.append(element("p", "chart-note", "El sprint aún no tiene trabajo registrado. Asigna tareas al sprint para ver cómo fluyen entre estados."));
+    return;
+  }
+  const stageList = boardStages(board);
+  const colorOf = new Map();
+  let open = 0;
+  for (const id of info.order) {
+    const stage = stageList.find((item) => item.id === id);
+    colorOf.set(id, stage?.color || (info.doneIds.has(id) ? "#00876c" : stagePalette[open++ % stagePalette.length]));
+  }
+  panel.append(element("p", "chart-note", "Flujo acumulado: cuántas tareas hay en cada estado al cierre de cada día del sprint. Muestra si el trabajo avanza de forma pareja o se atasca en algún estado."));
+  const rate = durationNumber.format(info.throughput);
+  if (!info.total) panel.append(reportStatus("info", "○", "Sin tareas", "El sprint no tiene tareas asignadas hoy."));
+  else if (info.done === info.total) panel.append(reportStatus("ok", "✓", "Todo terminado", "Todas las tareas del sprint están en un estado terminado."));
+  else if (info.growth) panel.append(reportStatus("warn", "▲", "Se acumula trabajo", `«${info.growth.name}» creció en ${info.growth.change} ${info.growth.change === 1 ? "tarea" : "tareas"} en los últimos días hábiles. Revisa si hay un cuello de botella antes de empezar más trabajo.`));
+  else if (info.throughput > 0) panel.append(reportStatus("ok", "●", "Flujo estable", `Se terminan en promedio ${rate} tareas por día hábil y ningún estado se está acumulando.`));
+  else panel.append(reportStatus("warn", "▲", "Sin tareas terminadas", "Aún no se termina ninguna tarea en este sprint."));
+  const kpis = element("div", "sprint-kpis");
+  kpis.append(
+    kpiTile("Terminadas", `${info.done} de ${info.total}`, `${info.percent} % del sprint`, info.total && info.done === info.total ? "ok" : ""),
+    kpiTile("En curso", String(info.wip), "Tareas empezadas sin terminar (trabajo en curso)", info.wip > Math.max(3, info.done) ? "warn" : ""),
+    kpiTile("Por empezar", String(info.waiting), "Tareas en el primer estado"),
+    kpiTile("Rendimiento", rate + " /día", "Tareas terminadas por día hábil"),
+    kpiTile("Tiempo en proceso", info.leadTime === null ? "—" : durationNumber.format(info.leadTime) + " días", "Estimado: pendientes ÷ rendimiento (ley de Little)")
+  );
+  panel.append(kpis, drawCfdSvg(info, colorOf));
+  const legend = element("ul", "chart-legend");
+  for (const id of info.order) {
+    const entry = element("li", "", info.states.get(id));
+    const swatch = element("span", "chart-swatch");
+    swatch.style.backgroundColor = colorOf.get(id);
+    entry.prepend(swatch);
+    legend.append(entry);
+  }
+  const off = element("li", "", "Día no hábil");
+  off.prepend(element("span", "chart-swatch chart-swatch-off"));
+  legend.append(off);
+  panel.append(legend, reportHelp("¿Cómo leer el flujo acumulado?", [
+    "Cada banda es un estado; su grosor es la cantidad de tareas en ese estado ese día.",
+    "La banda verde de abajo (terminadas) debe crecer de forma constante.",
+    "Si una banda intermedia se ensancha, el trabajo se está acumulando ahí: es un cuello de botella.",
+    "Si la parte superior sube, entraron tareas nuevas al sprint.",
+    "Bandas paralelas indican un flujo sano. Pasa el cursor (o usa ← →) para ver los números de cada día."
+  ]));
+  const series = [...info.order].map((id) => ({ name: info.states.get(id), values: info.days.map((day) => day.scope === null ? null : day.counts.get(id) ?? 0) }));
+  panel.append(sprintDailyTable({ days: info.days, working: info.working }, series));
+}
+
+function drawCfdSvg(info, colorOf) {
+  const { days } = info;
+  const width = 860, height = 320;
+  const left = 40, right = width - 130, top = 16, bottom = height - 42;
+  const stack = [...info.order.filter((id) => info.doneIds.has(id)), ...info.order.filter((id) => !info.doneIds.has(id)).reverse()];
+  const last = info.todayIndex;
+  const totals = days.map((day) => day.scope === null ? null : stack.reduce((sum, id) => sum + (day.counts.get(id) ?? 0), 0));
+  const max = Math.max(1, ...totals.filter((value) => value !== null));
+  const step = Math.max(1, Math.ceil(niceStep(max)));
+  const ceiling = Math.ceil(max / step) * step;
+  const x = (index) => left + index * (right - left) / Math.max(1, days.length - 1);
+  const y = (value) => bottom - value / ceiling * (bottom - top);
+  const column = (right - left) / Math.max(1, days.length - 1);
+  const chart = svg("svg", { viewBox: `0 0 ${width} ${height}`, class: "sprint-svg", role: "img", "aria-label": `Flujo acumulado. ${info.done} terminadas, ${info.wip} en curso, ${info.waiting} por empezar. Datos en la tabla diaria.` });
+  for (const [index, day] of days.entries()) {
+    if (day.date && !info.working[index]) chart.append(svg("rect", { x: x(index) - column / 2, y: top, width: column, height: bottom - top, fill: chartInk.off }));
+  }
+  for (let level = 0; level <= ceiling; level += step) {
+    chart.append(svg("line", { x1: left, x2: right, y1: y(level), y2: y(level), stroke: level ? chartInk.grid : "#b9bfcc" }));
+    chart.append(svg("text", { x: left - 8, y: y(level) + 4, "text-anchor": "end", class: "sprint-svg-tick" }, String(level)));
+  }
+  chart.append(svg("text", { x: 2, y: top - 4, class: "sprint-svg-tick" }, "tareas"));
+  const labelEvery = Math.ceil(days.length / 8);
+  for (const [index, day] of days.entries()) {
+    if (index % labelEvery && index !== days.length - 1) continue;
+    chart.append(svg("text", { x: x(index), y: bottom + 18, "text-anchor": "middle", class: "sprint-svg-tick" }, day.date ? chartShortDay.format(asDay(day.date)) : "Inicio"));
+  }
+  // Si el trabajo se cargó el primer día, se omite «Inicio» (quedaría en cero).
+  const lateStart = !days[0].scope && days[1]?.scope;
+  const indices = days.map((_, index) => index).filter((index) => days[index].scope !== null && !(index === 0 && lateStart));
+  const base = days.map(() => 0);
+  const labels = [];
+  for (const id of stack) {
+    const upper = indices.map((index) => [index, base[index] + (days[index].counts.get(id) ?? 0)]);
+    const path = upper.map(([index, value], point) => `${point ? "L" : "M"}${x(index).toFixed(1)},${y(value).toFixed(1)}`).join(" ") + " " +
+      [...indices].reverse().map((index) => `L${x(index).toFixed(1)},${y(base[index]).toFixed(1)}`).join(" ") + " Z";
+    chart.append(svg("path", { d: path, fill: colorOf.get(id), stroke: "#fff", "stroke-width": 1.5, "stroke-linejoin": "round", opacity: 0.92 }));
+    if (last >= 0) {
+      const count = days[last].counts.get(id) ?? 0;
+      if (count) labels.push({ y: y(base[last] + count / 2), text: `${info.states.get(id)} ${count}` });
+    }
+    for (const [index, value] of upper) base[index] = value;
+  }
+  if (last >= 0 && last < days.length - 1) {
+    chart.append(svg("line", { x1: x(last), x2: x(last), y1: top, y2: bottom, stroke: "#30364a", "stroke-dasharray": "3 3" }));
+    chart.append(svg("text", { x: x(last) + 4, y: top + 10, class: "sprint-svg-today" }, "Hoy"));
+  }
+  labels.sort((a, b) => b.y - a.y);
+  for (let index = 1; index < labels.length; index++) labels[index].y = Math.min(labels[index].y, labels[index - 1].y - 15);
+  const labelX = Math.max(x(Math.max(0, last)), right) + 8;
+  for (const label of labels) chart.append(svg("text", { x: labelX, y: label.y + 4, class: "sprint-svg-end", fill: chartInk.text }, label.text));
+  return interactive(chart, { width, left, column, x, days, top, bottom, todayIndex: last, label: "Flujo acumulado",
+    rows: (index) => stack.slice().reverse().map((id) => ({ color: colorOf.get(id), name: info.states.get(id), value: days[index].scope === null ? null : String(days[index].counts.get(id) ?? 0) })),
+    offDay: (index) => days[index].date && !info.working[index] });
+}
+
+// Cursor, flechas y tooltip compartidos por los gráficos.
+function interactive(chart, { width, left, column, x, days, top, bottom, todayIndex, label, rows, offDay }) {
+  const cursor = svg("line", { y1: top, y2: bottom, stroke: "#30364a", "stroke-width": 1, opacity: 0 });
+  const hit = svg("rect", { x: left - column / 2, y: top, width: (days.length - 1) * column + column, height: bottom - top, fill: "transparent" });
+  chart.append(cursor, hit);
+  const box = element("div", "sprint-figure");
+  box.tabIndex = 0;
+  box.setAttribute("aria-label", label + ". Usa las flechas izquierda y derecha para recorrer los días.");
+  const tip = element("div", "sprint-tip");
+  tip.hidden = true;
+  const inner = element("div", "sprint-figure-inner");
+  inner.append(chart, tip);
+  box.append(inner);
+  let active = -1;
+  const show = (index) => {
+    active = Math.max(0, Math.min(days.length - 1, index));
+    const day = days[active];
+    cursor.setAttribute("x1", x(active));
+    cursor.setAttribute("x2", x(active));
+    cursor.setAttribute("opacity", 0.5);
+    tip.replaceChildren(element("strong", "", day.date ? chartLongDay.format(asDay(day.date)) : "Inicio del sprint"));
+    if (offDay(active)) tip.append(element("small", "", "Día no hábil"));
+    const list = rows(active).filter((row) => row.value !== null);
+    if (!list.length) tip.append(element("small", "", "Sin datos aún"));
+    for (const row of list) {
+      const line = element("span", "sprint-tip-row");
+      const swatch = element("i");
+      swatch.style.background = row.color;
+      line.append(swatch, `${row.name}: `, element("b", "", row.value));
+      tip.append(line);
+    }
+    tip.hidden = false;
+    const room = inner.clientWidth;
+    const px = x(active) * room / width;
+    tip.style.left = (px + 12 + tip.offsetWidth > room - 4 ? Math.max(4, px - tip.offsetWidth - 12) : px + 12) + "px";
+  };
+  const hide = () => {
+    tip.hidden = true;
+    cursor.setAttribute("opacity", 0);
+  };
+  hit.addEventListener("pointermove", (event) => {
+    const rect = chart.getBoundingClientRect();
+    show(Math.round(((event.clientX - rect.left) / rect.width * width - left) / column));
+  });
+  hit.addEventListener("pointerleave", hide);
+  box.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    show((active < 0 ? Math.max(0, todayIndex) : active) + (event.key === "ArrowRight" ? 1 : -1));
+  });
+  box.addEventListener("blur", hide);
+  return box;
+}
+
 function sprintDailyTable(info, series) {
   const data = element("details", "chart-data");
   const table = element("table");
@@ -345,120 +494,120 @@ function sprintTaskTable(info) {
   return data;
 }
 
-function drawChart(panel, days, series, stacked, dashedGuide) {
-  const canvas = element("canvas", "sprint-chart");
-  canvas.width = 860;
-  canvas.height = 300;
-  canvas.setAttribute("aria-hidden", "true");
-  const context = canvas.getContext("2d");
-  const left = 58, right = 832, top = 20, bottom = 250;
-  const maxValue = days.reduce((max, _, index) => {
-    const values = series.map((item) => item.values[index] ?? 0);
-    return Math.max(max, stacked ? values.reduce((sum, value) => sum + value, 0) : Math.max(...values));
-  }, 1);
-  const step = Math.max(1, Math.ceil(maxValue / 4));
-  const x = (index) => left + index * (right - left) / (days.length - 1);
-  const y = (value) => bottom - value / (step * 4) * (bottom - top);
-  context.font = "18px " + getComputedStyle(document.documentElement).fontFamily;
-  context.fillStyle = "#515b70";
-  for (let tick = 0; tick <= 4; tick++) {
-    const level = tick * step;
-    context.fillText(String(level), 5, y(level) + 6);
-    context.fillStyle = "#dfe4ee";
-    context.fillRect(left, y(level), right - left, 1);
-    context.fillStyle = "#515b70";
-  }
-  const labelStep = Math.ceil((days.length - 1) / 5);
-  context.textAlign = "center";
-  for (const [index, day] of days.entries()) {
-    if (index !== 0 && index !== days.length - 1 && (index % labelStep || days.length - 1 - index < labelStep / 2)) continue;
-    context.fillText(day.label, x(index), 280);
-  }
-  const legend = element("ul", "chart-legend");
-  const base = days.map(() => 0);
-  for (const [position, item] of series.entries()) {
-    const color = chartColors[position % chartColors.length];
-    const points = item.values.flatMap((value, index) => value === null ? [] : [{ value, index }]);
-    context.beginPath();
-    points.forEach(({ value, index }, point) => {
-      context[point ? "lineTo" : "moveTo"](x(index), y(base[index] + value));
-    });
-    if (stacked) {
-      for (const { index } of [...points].reverse()) context.lineTo(x(index), y(base[index]));
-      context.closePath();
-      context.fillStyle = color;
-      context.fill();
-      for (const { index, value } of points) base[index] += value;
-    } else {
-      context.strokeStyle = color;
-      context.lineWidth = 4;
-      context.setLineDash(dashedGuide && position === 1 ? [10, 8] : []);
-      context.stroke();
-    }
-    const label = element("li", "", item.name);
-    const swatch = element("span", "chart-swatch");
-    swatch.style.backgroundColor = color;
-    label.prepend(swatch);
-    legend.append(label);
-  }
-  const data = element("details", "chart-data");
-  const table = element("table");
-  table.setAttribute("aria-label", "Datos diarios del gráfico");
-  const header = element("tr");
-  for (const label of ["Día", ...series.map((item) => item.name)]) {
-    const cell = element("th", "", label);
-    cell.scope = "col";
-    header.append(cell);
-  }
-  const head = element("thead");
-  head.append(header);
-  const body = element("tbody");
-  body.append(...days.map((day, index) => {
-    const row = element("tr");
-    const label = element("th", "", day.label);
-    label.scope = "row";
-    row.append(label, ...series.map((item) => element("td", "", item.values[index] == null ? "—" : durationNumber.format(item.values[index]))));
-    return row;
-  }));
-  table.append(head, body);
-  data.append(element("summary", "", "Ver datos diarios"), table);
-  const viewport = element("div", "chart-viewport");
-  viewport.tabIndex = 0;
-  viewport.setAttribute("role", "region");
-  viewport.setAttribute("aria-label", "Gráfico del sprint. Datos disponibles en la tabla diaria.");
-  viewport.append(canvas);
-  panel.append(viewport, legend, data);
-}
+
+const roadmapStates = {
+  closed: ["ok", "Cerrado"], overdue: ["bad", "Vencido con pendientes"], current: ["info", "En curso"], next: ["", "Próximo"]
+};
 
 export function renderRoadmap(board) {
   const panel = get("report-content");
-  const sprints = [...(board.sprints ?? [])].sort((left, right) => left.start.localeCompare(right.start));
-  if (!sprints.length) {
-    panel.append(element("p", "chart-note", "Crea un sprint para organizar la hoja de ruta."));
+  const today = localDate(new Date());
+  const data = roadmapData(board, today);
+  if (!data.sprints.length) {
+    panel.append(element("p", "chart-note", "Crea un sprint (botón «Nuevo sprint») para organizar la hoja de ruta."));
     return;
   }
-  const timeline = element("ol", "roadmap");
-  const complete = new Set(boardStages(board).filter((stage) => stage.complete).map((stage) => stage.id));
-  for (const sprint of sprints) {
-    const item = element("li", "roadmap-sprint");
-    const epics = new Map();
-    for (const task of board.tasks) {
-      if (task.sprintId !== sprint.id || !task.epic) continue;
-      const epic = epics.get(task.epic) ?? { total: 0, done: 0 };
-      epic.total++;
-      if (complete.has(task.stage)) epic.done++;
-      epics.set(task.epic, epic);
-    }
-    item.append(element("h3", "", sprint.name), element("p", "", `${sprint.start} · ${sprint.end}`));
-    if (!epics.size) item.append(element("p", "", "Sin épicas o entregas asignadas."));
-    else {
-      const list = element("ul");
-      for (const [name, epic] of epics) list.append(element("li", "", `${name} · ${epic.done}/${epic.total} terminadas`));
-      item.append(list);
-    }
-    timeline.append(item);
+  panel.append(element("p", "chart-note", "Roadmap: los sprints del tablero en el tiempo, con su avance y las épicas y entregas planificadas en cada uno."));
+  if (data.overdue.length) {
+    panel.append(reportStatus("bad", "✕", "Sprints vencidos", `${data.overdue.map((item) => "«" + item.name + "»").join(", ")} ${data.overdue.length === 1 ? "terminó" : "terminaron"} con tareas pendientes. Muévelas al sprint actual o al siguiente.`));
+  } else if (data.current) {
+    panel.append(reportStatus(data.current.percent >= 50 ? "ok" : "info", "●", `En curso: ${data.current.name}`,
+      `Lleva ${data.current.percent} % de avance y cierra el ${chartShortDay.format(asDay(data.current.end))}.${data.next ? ` Sigue «${data.next.name}» desde el ${chartShortDay.format(asDay(data.next.start))}.` : " No hay un siguiente sprint planificado."}`));
+  } else if (data.next) {
+    panel.append(reportStatus("info", "○", "Sin sprint en curso", `El próximo es «${data.next.name}», desde el ${chartShortDay.format(asDay(data.next.start))}.`));
+  } else {
+    panel.append(reportStatus("info", "○", "Sin sprints futuros", "Todos los sprints están cerrados. Crea el siguiente para seguir planificando."));
   }
-  panel.append(timeline);
+  const epicsDone = data.epics.filter((item) => item.percent === 100).length;
+  const deliveriesDone = data.deliveries.filter((item) => item.percent === 100).length;
+  const kpis = element("div", "sprint-kpis");
+  kpis.append(
+    kpiTile("Sprints", String(data.sprints.length), `${data.sprints.filter((item) => item.state === "closed").length} cerrados · ${data.sprints.filter((item) => item.state === "next").length} próximos`),
+    kpiTile("Épicas", `${epicsDone} de ${data.epics.length}`, "Completas (todas sus subtareas terminadas)"),
+    kpiTile("Entregas", `${deliveriesDone} de ${data.deliveries.length}`, "Completas (toda su lista de chequeo)"),
+    kpiTile("Sin sprint", String(data.unplanned), "Tareas abiertas sin planificar", data.unplanned ? "warn" : "")
+  );
+  panel.append(kpis, drawRoadmapTimeline(data, today));
+  const list = element("ol", "roadmap");
+  for (const sprint of data.sprints) {
+    const [tone, label] = roadmapStates[sprint.state];
+    const item = element("li", "roadmap-sprint roadmap-" + sprint.state);
+    const head = element("div", "roadmap-head");
+    head.append(element("h3", "", sprint.name), element("span", "roadmap-badge " + tone, label),
+      element("span", "roadmap-dates", `${chartShortDay.format(asDay(sprint.start))} – ${chartShortDay.format(asDay(sprint.end))}`));
+    item.append(head, progressBar(sprint.percent, sprint.points ? `${durationNumber.format(sprint.pointsDone)} de ${durationNumber.format(sprint.points)} pts · ${sprint.done} de ${sprint.tasks} tareas` : `${sprint.done} de ${sprint.tasks} tareas`));
+    if (sprint.items.length) {
+      const items = element("ul", "roadmap-items");
+      for (const entry of sprint.items) {
+        const row = element("li", "roadmap-item");
+        row.append(element("span", "badge badge-kind", kindLabels[entry.kind]), element("span", "roadmap-item-title", entry.title),
+          progressBar(entry.percent, `${entry.done}/${entry.total} ${entry.unit}`, true));
+        items.append(row);
+      }
+      item.append(items);
+    }
+    if (sprint.others) item.append(element("p", "roadmap-others", `${sprint.others} ${sprint.others === 1 ? "tarea más" : "tareas más"} sin tipo (ni épica ni entrega).`));
+    if (!sprint.tasks) item.append(element("p", "roadmap-others", "Sin tareas asignadas."));
+    list.append(item);
+  }
+  panel.append(list, reportHelp("¿Cómo leer el roadmap?", [
+    "La línea de tiempo muestra cada sprint como una barra; la parte rellena es su avance y la línea vertical marca hoy.",
+    "El avance se mide en puntos de historia; si el sprint no tiene puntos, en tareas terminadas.",
+    "Las épicas avanzan con sus subtareas y las entregas con su lista de chequeo (márcalas en Relaciones del editor de tareas).",
+    "«Sin sprint» son tareas abiertas que aún no están planificadas en ningún sprint."
+  ]));
+}
+
+function progressBar(percent, text, small = false) {
+  const wrap = element("div", "progress-line" + (small ? " small" : ""));
+  const bar = element("span", "progress-track");
+  const fill = element("span", "progress-fill" + (percent === 100 ? " complete" : ""));
+  fill.style.width = percent + "%";
+  bar.append(fill);
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-valuenow", String(percent));
+  bar.setAttribute("aria-valuemin", "0");
+  bar.setAttribute("aria-valuemax", "100");
+  bar.setAttribute("aria-label", text);
+  wrap.append(bar, element("span", "progress-text", `${percent} % · ${text}`));
+  return wrap;
+}
+
+function drawRoadmapTimeline(data, today) {
+  const first = data.sprints[0].start < today ? data.sprints[0].start : today;
+  const lastEnd = data.sprints.reduce((max, sprint) => sprint.end > max ? sprint.end : max, today);
+  const span = Math.max(1, daysBetween(first, lastEnd) + 1);
+  const width = 860, rowHeight = 30, top = 26, left = 130, right = width - 60;
+  const height = top + data.sprints.length * rowHeight + 10;
+  const x = (date) => left + daysBetween(first, date) / span * (right - left);
+  const chart = svg("svg", { viewBox: `0 0 ${width} ${height}`, class: "sprint-svg roadmap-svg", role: "img", "aria-label": "Línea de tiempo de los sprints" });
+  // Meses como referencia.
+  for (let date = first.slice(0, 8) + "01"; date <= lastEnd; date = shiftDate(date, 32).slice(0, 8) + "01") {
+    if (date < first) {
+      chart.append(svg("text", { x: left + 3, y: 12, class: "sprint-svg-tick" }, monthName.format(asDay(first)).replace(".", "")));
+      continue;
+    }
+    chart.append(svg("line", { x1: x(date), x2: x(date), y1: top - 6, y2: height - 6, stroke: chartInk.grid }));
+    chart.append(svg("text", { x: x(date) + 3, y: 12, class: "sprint-svg-tick" }, monthName.format(asDay(date)).replace(".", "")));
+  }
+  for (const [row, sprint] of data.sprints.entries()) {
+    const yTop = top + row * rowHeight;
+    const start = x(sprint.start);
+    const end = x(shiftDate(sprint.end, 1));
+    const color = sprint.state === "overdue" ? "#a3243b" : sprint.state === "closed" ? "#00876c" : "#6346ca";
+    chart.append(svg("text", { x: left - 8, y: yTop + 15, "text-anchor": "end", class: "sprint-svg-end", fill: chartInk.text }, sprint.name.length > 16 ? sprint.name.slice(0, 15) + "…" : sprint.name));
+    chart.append(svg("rect", { x: start, y: yTop + 4, width: Math.max(3, end - start), height: 16, rx: 4, fill: color, opacity: 0.18 }));
+    chart.append(svg("rect", { x: start, y: yTop + 4, width: Math.max(0, (end - start) * sprint.percent / 100), height: 16, rx: 4, fill: color }));
+    chart.append(svg("text", { x: end + 6, y: yTop + 16, class: "sprint-svg-tick" }, sprint.percent + " %"));
+  }
+  const now = x(today);
+  chart.append(svg("line", { x1: now, x2: now, y1: top - 8, y2: height - 4, stroke: "#30364a", "stroke-dasharray": "3 3" }));
+  chart.append(svg("text", { x: now + 4, y: top - 10 + 8, class: "sprint-svg-today" }, "Hoy"));
+  const box = element("div", "sprint-figure");
+  const inner = element("div", "sprint-figure-inner");
+  inner.append(chart);
+  box.append(inner);
+  return box;
 }
 
 const ganttZooms = new Map([

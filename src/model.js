@@ -859,3 +859,82 @@ export function sprintInsights(board, sprint, calendar, now = Date.now()) {
     gap: remaining - idealToday, tasks, unestimated: tasks.filter((task) => !task.estimated).length
   };
 }
+
+// Flujo acumulado: tareas por estado cada día, trabajo en curso, rendimiento y acumulación.
+export function cfdInsights(board, sprint, calendar, now = Date.now()) {
+  const timeline = sprintTimeline(board, sprint, now);
+  const stages = boardStages(board);
+  const doneIds = new Set(stages.filter((stage) => stage.complete).map((stage) => stage.id));
+  const order = [...timeline.states.keys()];
+  const firstOpen = stages.find((stage) => !stage.complete)?.id;
+  const { days } = timeline;
+  const working = days.map((day) => Boolean(day.date) && isWorkingDay(day.date, calendar));
+  let todayIndex = -1;
+  for (const [index, day] of days.entries()) if (day.scope !== null) todayIndex = index;
+  const at = (index) => days[index]?.counts ?? new Map();
+  const sum = (index, test) => [...at(index)].reduce((total, [id, count]) => total + (test(id) ? count : 0), 0);
+  const current = todayIndex >= 0 ? todayIndex : 0;
+  const done = sum(current, (id) => doneIds.has(id));
+  const wip = sum(current, (id) => !doneIds.has(id) && id !== firstOpen);
+  const waiting = sum(current, (id) => id === firstOpen);
+  const total = done + wip + waiting;
+  const startIndex = days[0].scope ? 0 : 1;
+  const doneAtStart = sum(startIndex, (id) => doneIds.has(id));
+  const elapsed = working.slice(startIndex + 1, current + 1).filter(Boolean).length;
+  const throughput = elapsed ? (done - doneAtStart) / elapsed : 0;
+  // Ley de Little: tiempo promedio en proceso ≈ trabajo en curso ÷ rendimiento.
+  const leadTime = throughput > 0 ? (wip + waiting) / throughput : null;
+  // Acumulación: el estado abierto que más creció en los últimos 3 días hábiles.
+  let from = current;
+  for (let seen = 0; from > startIndex && seen < 3; from--) if (working[from]) seen++;
+  let growth = null;
+  for (const id of order) {
+    if (doneIds.has(id)) continue;
+    const change = (at(current).get(id) ?? 0) - (at(from).get(id) ?? 0);
+    if (change > 0 && (!growth || change > growth.change)) growth = { id, name: timeline.states.get(id), change };
+  }
+  return { ...timeline, order, doneIds, working, todayIndex, done, wip, waiting, total, throughput, leadTime, growth,
+    percent: total ? Math.round(done / total * 100) : 0 };
+}
+
+// Hoja de ruta: sprints en el tiempo con su avance, épicas y entregas.
+export function roadmapData(board, today) {
+  const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+  const isDone = (task) => Boolean(stages.get(task.stage)?.complete);
+  const progressOf = (task) => {
+    const kind = taskKind(board, task);
+    if (kind === "epic") {
+      const sub = subtaskProgress(board, task.id);
+      if (sub.total) return { done: sub.done, total: sub.total, unit: "subtareas" };
+    }
+    if (kind === "delivery") {
+      const list = checklistProgress(task);
+      if (list.total) return { done: list.done, total: list.total, unit: "ítems" };
+    }
+    return { done: isDone(task) ? 1 : 0, total: 1, unit: "tarea" };
+  };
+  const sprints = [...(board.sprints ?? [])].sort((a, b) => a.start.localeCompare(b.start)).map((sprint) => {
+    const tasks = board.tasks.filter((task) => task.sprintId === sprint.id && !task.parentId);
+    const all = board.tasks.filter((task) => task.sprintId === sprint.id);
+    const points = all.reduce((total, task) => total + (Number(task.points) || 0), 0);
+    const pointsDone = all.filter(isDone).reduce((total, task) => total + (Number(task.points) || 0), 0);
+    const done = all.filter(isDone).length;
+    const items = tasks.filter((task) => taskKind(board, task)).map((task) => {
+      const progress = progressOf(task);
+      return { id: task.id, title: task.title, kind: taskKind(board, task), done: isDone(task), ...progress,
+        percent: progress.total ? Math.round(progress.done / progress.total * 100) : 0, due: task.due || "" };
+    });
+    const percent = points ? Math.round(pointsDone / points * 100) : all.length ? Math.round(done / all.length * 100) : 0;
+    const state = sprint.end < today ? (done === all.length ? "closed" : "overdue") : sprint.start > today ? "next" : "current";
+    return { ...sprint, tasks: all.length, done, points, pointsDone, percent, items, others: tasks.length - items.length, state };
+  });
+  const unplanned = board.tasks.filter((task) => !task.parentId && !task.sprintId && !isDone(task)).length;
+  const items = sprints.flatMap((sprint) => sprint.items);
+  return {
+    sprints, unplanned,
+    epics: items.filter((item) => item.kind === "epic"), deliveries: items.filter((item) => item.kind === "delivery"),
+    current: sprints.find((sprint) => sprint.state === "current") ?? null,
+    next: sprints.find((sprint) => sprint.state === "next") ?? null,
+    overdue: sprints.filter((sprint) => sprint.state === "overdue")
+  };
+}

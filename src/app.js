@@ -1,14 +1,14 @@
 // Interfaz principal de Pulso: estado de la sesión, tablero, diálogos y eventos.
 import { get, element, button } from "./dom.js";
 import {
-  boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, observeHistory,
+  boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, shiftDate, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
   stageDelays, taskKind, kindLabels, storyPoints, moveTaskToBoard, taskOwners, setTaskOwners, ownerNames, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nextSprint, nameTaken, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
   checklistProgress, cleanChecklist, shareOwners, managementReport, healthLabels, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { iconGallery, iconBackgrounds, iconSvg, legacyIcons } from "./icons.js";
-import { renderGantt, renderRoadmap, renderSprintChart } from "./charts.js";
+import { renderGantt, renderRoadmap, renderSprintChart, reportStatus, reportHelp } from "./charts.js";
 import { syncState, updateSyncState, canLinkFile, pickSaveFile, writeFileHandle, filePermission } from "./sync.js";
 const daysUntil = (from, to) => Math.max(0, Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000));
 const shortDay = (value) => dateFormat.format(new Date(value + "T00:00:00"));
@@ -546,17 +546,29 @@ function renderDashboard(board) {
     tile.append(element("dt", "", label), element("dd", "kpi-value", value), element("dd", "kpi-note", note));
     return tile;
   }));
-  const ownerRows = [...summary.owners.values()].sort((a, b) => b.active - a.active || a.name.localeCompare(b.name)).map((owner) => {
+  const ownerList = [...summary.owners.values()].sort((a, b) => b.active - a.active || a.name.localeCompare(b.name));
+  const busiest = Math.max(1, ...ownerList.map((owner) => owner.active + owner.done));
+  const ownerRows = ownerList.map((owner) => {
     const row = element("tr", owner.late ? "dashboard-overdue" : "");
     const name = element("th", "", owner.name);
     name.scope = "row";
-    row.append(name, element("td", "", owner.active), element("td", "", owner.late), element("td", "", owner.done));
+    const load = element("td", "load-cell");
+    const bar = element("span", "load-bar");
+    bar.title = `${owner.active} activas (${owner.late} vencidas) · ${owner.done} terminadas`;
+    for (const [className, value] of [["load-late", owner.late], ["load-active", owner.active - owner.late], ["load-done", owner.done]]) {
+      if (!value) continue;
+      const part = element("span", className);
+      part.style.width = `calc(${value / busiest * 100}% - 2px)`;
+      bar.append(part);
+    }
+    load.append(bar);
+    row.append(name, element("td", "", owner.active), element("td", "", owner.late), element("td", "", owner.done), load);
     return row;
   });
   if (!ownerRows.length) {
     const row = element("tr");
     const cell = element("td", "dashboard-empty", "Aún no hay tareas.");
-    cell.colSpan = 4;
+    cell.colSpan = 5;
     row.append(cell);
     ownerRows.push(row);
   }
@@ -574,9 +586,16 @@ function renderDashboard(board) {
     metric.append(element("dt", "", label), element("dd", "", value));
     return metric;
   }));
-  const rows = stageDelays(board, today).map(({ stage, active, overdue, averageHours }) => {
+  const delays = stageDelays(board, today);
+  const slowest = delays.filter((item) => item.active && item.averageHours !== null).sort((a, b) => b.averageHours - a.averageHours)[0];
+  const rows = delays.map(({ stage, active, overdue, averageHours }) => {
     const row = element("tr", overdue ? "dashboard-overdue" : "");
     const name = element("th", "", stage.name);
+    if (slowest && stage.id === slowest.stage.id && delays.filter((item) => item.active).length > 1) {
+      const badge = element("span", "badge badge-slow", "más lento");
+      badge.title = "Las tareas pasan más tiempo en este estado: revisa si es un cuello de botella.";
+      name.append(" ", badge);
+    }
     name.scope = "row";
     row.append(name, element("td", "", active), element("td", "", overdue), element("td", "", averageHours === null ? "—" : formatDuration(averageHours)));
     return row;
@@ -589,8 +608,57 @@ function renderDashboard(board) {
     rows.push(row);
   }
   get("dashboard-delays").replaceChildren(...rows);
+  renderOverviewInsights(board, sprint, summary, tasks, today, slowest);
   const legacy = board.tasks.some((task) => task.history[0]?.kind === "observed");
   get("dashboard-note").textContent = legacy ? "Para las tareas anteriores, el tiempo se mide desde que Pulso empezó a observarlas." : "";
+}
+
+function renderOverviewInsights(board, sprint, summary, tasks, today, slowest) {
+  const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+  const limit = shiftDate(today, 7);
+  const open = tasks.filter((task) => !stages.get(task.stage)?.complete);
+  const soon = open.filter((task) => task.due && task.due >= today && task.due <= limit && !task.blocked);
+  const scope = sprint ? `el sprint «${sprint.name}»` : "el tablero";
+  let status;
+  if (!summary.total) status = reportStatus("info", "○", "Sin tareas", `Aún no hay tareas en ${scope}.`);
+  else if (summary.done === summary.total) status = reportStatus("ok", "✓", "Todo terminado", `Las ${summary.total} tareas de ${scope} están terminadas.`);
+  else {
+    const issues = [summary.late && `${summary.late} ${summary.late === 1 ? "vencida" : "vencidas"}`, summary.blocked && `${summary.blocked} ${summary.blocked === 1 ? "bloqueada" : "bloqueadas"}`].filter(Boolean);
+    const text = `${summary.percent} % terminado (${summary.done} de ${summary.total} tareas). ` +
+      (issues.length ? `Hay ${issues.join(" y ")}. ` : "Nada vencido ni bloqueado. ") +
+      (soon.length ? `${soon.length} ${soon.length === 1 ? "vence" : "vencen"} en los próximos 7 días.` : "Nada vence en los próximos 7 días.") +
+      (slowest ? ` El estado más lento es «${slowest.stage.name}».` : "");
+    status = issues.length ? reportStatus(summary.late ? "bad" : "warn", "▲", "Requiere atención", text) : reportStatus("ok", "●", "En orden", text);
+  }
+  get("overview-status").replaceChildren(status);
+  const reasons = [];
+  for (const task of open) {
+    const stage = stages.get(task.stage);
+    if (task.blocked) reasons.push({ task, order: 0, tone: "bad", label: "Bloqueada", detail: task.blocked });
+    else if (task.due && task.due < today) reasons.push({ task, order: 1, tone: "bad", label: "Vencida", detail: `venció el ${shortDay(task.due)}` });
+    else if (task.due && task.due <= limit) reasons.push({ task, order: 2, tone: "warn", label: "Vence pronto", detail: task.due === today ? "vence hoy" : `vence el ${shortDay(task.due)}` });
+    if (reasons.at(-1)?.task === task) reasons.at(-1).stage = stage?.name ?? "";
+  }
+  reasons.sort((a, b) => a.order - b.order || (a.task.due || "9999").localeCompare(b.task.due || "9999"));
+  const list = get("dashboard-attention");
+  list.replaceChildren(...reasons.slice(0, 8).map((item) => {
+    const row = element("li");
+    const open = button("attention-row", "", () => openTask(item.task.stage, item.task));
+    open.append(element("span", "attention-tag " + item.tone, item.label), element("strong", "", item.task.title),
+      element("small", "", [item.detail, item.stage, taskOwners(item.task).join(", ") || "Sin responsable"].filter(Boolean).join(" · ")));
+    row.append(open);
+    return row;
+  }));
+  if (!reasons.length) list.append(element("li", "dashboard-empty", "Nada bloqueado, vencido ni por vencer en los próximos 7 días."));
+  if (reasons.length > 8) list.append(element("li", "dashboard-empty", `Y ${reasons.length - 8} más. Usa el filtro «Solo vencidas o bloqueadas» del tablero.`));
+  get("attention-count").textContent = reasons.length ? `(${reasons.length})` : "";
+  get("overview-help").replaceChildren(reportHelp("¿Cómo leer el resumen?", [
+    "Los indicadores de arriba cubren el sprint seleccionado o, sin sprint, todo el tablero.",
+    "«Requiere atención» lista primero lo bloqueado, luego lo vencido y lo que vence en 7 días. Pulsa una fila para abrir la tarea.",
+    "«Periodo» cuenta las tareas creadas y terminadas entre las fechas del sprint (o los últimos 14 días).",
+    "«Carga por responsable»: la barra muestra en rojo lo vencido, en morado lo activo y en verde lo terminado. Una tarea con varios responsables cuenta para cada uno.",
+    "«Atrasos por estado» muestra cuánto tiempo llevan las tareas en cada estado; el marcado «más lento» suele ser el cuello de botella."
+  ]));
 }
 
 function rescheduleTask(taskId, startDate, due, focusSelector) {

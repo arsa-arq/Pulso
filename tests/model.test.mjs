@@ -4,7 +4,7 @@ import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
   subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife,
-  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights
+  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -452,4 +452,27 @@ test("sprintInsights calcula ritmo, proyección y guía por días hábiles", () 
   assert.equal(info.projectedEnd, "2026-03-09", "al ritmo actual termina después del sprint");
   assert.equal(info.status, "risk");
   assert.equal(info.unestimated, 1);
+});
+
+test("cfdInsights y roadmapData", () => {
+  const sprint = { id: "s", name: "S1", start: "2026-03-02", end: "2026-03-08" };
+  const board = { stages: [{ id: "todo", name: "Por hacer" }, { id: "doing", name: "En curso" }, { id: "done", name: "Hechas", complete: true }],
+    sprints: [sprint, { id: "n", name: "S2", start: "2026-03-09", end: "2026-03-15" }],
+    tasks: [{ id: "a", title: "A", sprintId: "s", stage: "done", points: "5", kind: "delivery", checklist: [{ id: "1", text: "x", done: true }, { id: "2", text: "y", done: false }] },
+      { id: "b", title: "B", sprintId: "s", stage: "doing", points: "3" }, { id: "c", title: "C", stage: "todo" }],
+    sprintWork: {
+      a: [{ at: at(1), sprint: "s", stage: "todo", name: "Por hacer", done: false, points: 5 }, { at: at(3, "10:00"), sprint: "s", stage: "done", name: "Hechas", done: true, points: 5 }],
+      b: [{ at: at(1), sprint: "s", stage: "todo", name: "Por hacer", done: false, points: 3 }, { at: at(4, "09:00"), sprint: "s", stage: "doing", name: "En curso", done: false, points: 3 }]
+    } };
+  const cfd = cfdInsights(board, sprint, { weekend: [6, 0], holidays: [] }, Date.parse(at(4, "18:00")));
+  assert.equal(cfd.done, 1);
+  assert.equal(cfd.wip, 1);
+  assert.equal(cfd.waiting, 0);
+  assert.equal(cfd.growth.name, "En curso");
+  const road = roadmapData(board, "2026-03-04");
+  assert.equal(road.current.name, "S1");
+  assert.equal(road.next.name, "S2");
+  assert.equal(road.unplanned, 1);
+  assert.equal(road.deliveries[0].percent, 50);
+  assert.equal(road.current.percent, 63);
 });
