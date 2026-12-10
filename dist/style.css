@@ -921,3 +921,10 @@ dialog.data-dialog{width:min(100% - 1.5rem,46rem)}
   body.printing-report .report-section{break-inside:auto}
 }
 .sprint-kpi.bad .sprint-kpi-value{color:#a3243b}
+/* Orden de los tableros en el menú lateral */
+.tree-order{display:none;gap:2px;flex:none}
+.tree-board>summary:hover .tree-order,.tree-board>summary:focus-within .tree-order,.tree-board>summary[aria-current] .tree-order,.tree-board>summary.ordering .tree-order{display:inline-flex}
+@media (hover:none){.tree-order{display:inline-flex}}
+.tree-move{min-width:24px;min-height:24px;padding:0;border:1px solid transparent;border-radius:6px;background:none;color:inherit;font-size:.7rem;line-height:1;cursor:pointer}
+.tree-move:hover:not(:disabled),.tree-move:focus-visible{border-color:currentColor;background:color-mix(in srgb,currentColor 10%,transparent)}
+.tree-move:disabled{opacity:.3;cursor:default}

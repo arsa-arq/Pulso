@@ -1153,6 +1153,16 @@ function taskExecution(board, tasks, today) {
     expected: dated ? Math.round(expectedSum / dated) : 0, earned: dated ? Math.round(earnedSum / dated) : 0 };
 }
 
+// Cambia la posición de un tablero en la lista (delta -1 sube, +1 baja). Devuelve true si se movió.
+function moveBoard(data, boardId, delta) {
+  const from = data.boards.findIndex((board) => board.id === boardId);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= data.boards.length) return false;
+  const [board] = data.boards.splice(from, 1);
+  data.boards.splice(to, 0, board);
+  return true;
+}
+
 // ---- src/storage.js ----
 // Almacenamiento: IndexedDB con respaldo en localStorage.
 
@@ -3789,11 +3799,38 @@ function renderSidebar(activeBoard, today) {
       });
     const summary = node.querySelector("summary");
     summary.title = `${board.name} · ${done} de ${board.tasks.length} tareas terminadas`;
+    if (workspace.boards.length > 1) {
+      const order = element("span", "tree-order");
+      const position = workspace.boards.indexOf(board);
+      for (const [delta, icon, label] of [[-1, "▲", "Subir"], [1, "▼", "Bajar"]]) {
+        const control = button("tree-move", icon, (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          reorderBoard(board.id, delta);
+        });
+        control.dataset.treeKey = `${delta < 0 ? "up" : "down"}:${board.id}`;
+        control.setAttribute("aria-label", `${label} el tablero ${board.name}`);
+        control.title = `${label} tablero`;
+        control.disabled = delta < 0 ? position === 0 : position === workspace.boards.length - 1;
+        order.append(control);
+      }
+      summary.append(order);
+    }
     if (board.id === activeBoard.id) summary.setAttribute("aria-current", "true");
     return node;
   });
   get("board-tree").replaceChildren(...tree);
-  if (focused) get("board-tree").querySelector(`[data-tree-key="${CSS.escape(focused)}"]`)?.focus();
+  if (focused) {
+    const target = get("board-tree").querySelector(`[data-tree-key="${CSS.escape(focused)}"]`);
+    target?.closest(".tree-order")?.parentElement.classList.add("ordering");
+    // Si el botón quedó desactivado (primer o último lugar), el foco pasa al otro botón del mismo tablero.
+    const fallback = target?.disabled ? target.parentElement.querySelector(".tree-move:not(:disabled)") : null;
+    (fallback ?? target)?.focus();
+  }
+}
+
+function reorderBoard(boardId, delta) {
+  if (commit((next) => moveBoard(next, boardId, delta)) !== false) render();
 }
 
 function render(focusStage = false) {

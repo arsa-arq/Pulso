@@ -1129,3 +1129,13 @@ export function taskExecution(board, tasks, today) {
   return { dated, undated: tasks.length - dated, expectedSum, earnedSum, index,
     expected: dated ? Math.round(expectedSum / dated) : 0, earned: dated ? Math.round(earnedSum / dated) : 0 };
 }
+
+// Cambia la posición de un tablero en la lista (delta -1 sube, +1 baja). Devuelve true si se movió.
+export function moveBoard(data, boardId, delta) {
+  const from = data.boards.findIndex((board) => board.id === boardId);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= data.boards.length) return false;
+  const [board] = data.boards.splice(from, 1);
+  data.boards.splice(to, 0, board);
+  return true;
+}

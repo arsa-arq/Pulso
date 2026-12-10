@@ -68,6 +68,8 @@ La configuración de guardado se recuerda en cada navegador.
 
 Al crear un tablero se indica su **periodo de vida** (inicio y fin); en los tableros existentes se define en **Configurar tablero › General**. Bajo el nombre del tablero se ve el periodo, los días que quedan y el porcentaje transcurrido. En el editor de tareas, junto al vencimiento, Pulso indica la **vida remanente**: los días que le quedan al tablero después del vencimiento de la tarea (o cuántos días se pasa del fin). La tarjeta lo muestra con «⏳ 30 d» (en rojo si vence después del fin del tablero), y el informe gerencial incluye la vida de cada proyecto.
 
+Para cambiar el orden de los tableros en el menú lateral, usa los botones **▲ Subir** y **▼ Bajar** que aparecen junto al tablero activo o al pasar el cursor sobre cualquiera de ellos (en el teléfono se ven siempre). El nuevo orden se guarda y se aplica también en la barra de iconos.
+
 El menú lateral desplegado usa por defecto un fondo verde claro (se cambia en la configuración general). El botón **«** de su cabecera lo oculta y deja una barra de iconos verde oscuro con los tableros (por sus iniciales), Nuevo tablero, Configurar tablero, Informes, Descargar copia e Importar copia; **»** lo vuelve a mostrar. Pulso recuerda la preferencia. La interfaz usa fuentes y controles compactos en el computador para dejar más área de trabajo; en el teléfono los controles conservan su tamaño táctil.
 
 ### Configuración general

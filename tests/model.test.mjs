@@ -4,7 +4,7 @@ import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
   subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife,
-  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport, workTasks, taskExpected, taskEarned, taskExecution
+  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport, workTasks, taskExpected, taskEarned, taskExecution, moveBoard
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -523,4 +523,14 @@ test("ejecución medida por tareas, no por tablero", () => {
   assert.equal(report.projects[0].total, 4);
   assert.equal(report.totals.index, 0.6);
   assert.equal(report.projects[0].lateTasks[0].title, "Con chequeo");
+});
+
+test("mover tableros arriba y abajo en el menú", () => {
+  const data = { boards: [{ id: "a" }, { id: "b" }, { id: "c" }] };
+  assert.equal(moveBoard(data, "c", -1), true);
+  assert.deepEqual(data.boards.map((board) => board.id), ["a", "c", "b"]);
+  assert.equal(moveBoard(data, "a", -1), false);
+  assert.equal(moveBoard(data, "b", 1), false);
+  assert.equal(moveBoard(data, "a", 1), true);
+  assert.deepEqual(data.boards.map((board) => board.id), ["c", "a", "b"]);
 });

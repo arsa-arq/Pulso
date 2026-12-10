@@ -4,7 +4,7 @@ import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, shiftDate, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
   stageDelays, taskKind, kindLabels, storyPoints, moveTaskToBoard, taskOwners, setTaskOwners, ownerNames, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nextSprint, nameTaken, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
-  checklistProgress, cleanChecklist, shareOwners, managementReport, strategicReport, operationalReport, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf
+  checklistProgress, cleanChecklist, shareOwners, managementReport, strategicReport, operationalReport, moveBoard, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { iconGallery, iconBackgrounds, iconSvg, legacyIcons } from "./icons.js";
@@ -811,11 +811,38 @@ function renderSidebar(activeBoard, today) {
       });
     const summary = node.querySelector("summary");
     summary.title = `${board.name} · ${done} de ${board.tasks.length} tareas terminadas`;
+    if (workspace.boards.length > 1) {
+      const order = element("span", "tree-order");
+      const position = workspace.boards.indexOf(board);
+      for (const [delta, icon, label] of [[-1, "▲", "Subir"], [1, "▼", "Bajar"]]) {
+        const control = button("tree-move", icon, (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          reorderBoard(board.id, delta);
+        });
+        control.dataset.treeKey = `${delta < 0 ? "up" : "down"}:${board.id}`;
+        control.setAttribute("aria-label", `${label} el tablero ${board.name}`);
+        control.title = `${label} tablero`;
+        control.disabled = delta < 0 ? position === 0 : position === workspace.boards.length - 1;
+        order.append(control);
+      }
+      summary.append(order);
+    }
     if (board.id === activeBoard.id) summary.setAttribute("aria-current", "true");
     return node;
   });
   get("board-tree").replaceChildren(...tree);
-  if (focused) get("board-tree").querySelector(`[data-tree-key="${CSS.escape(focused)}"]`)?.focus();
+  if (focused) {
+    const target = get("board-tree").querySelector(`[data-tree-key="${CSS.escape(focused)}"]`);
+    target?.closest(".tree-order")?.parentElement.classList.add("ordering");
+    // Si el botón quedó desactivado (primer o último lugar), el foco pasa al otro botón del mismo tablero.
+    const fallback = target?.disabled ? target.parentElement.querySelector(".tree-move:not(:disabled)") : null;
+    (fallback ?? target)?.focus();
+  }
+}
+
+function reorderBoard(boardId, delta) {
+  if (commit((next) => moveBoard(next, boardId, delta)) !== false) render();
 }
 
 function render(focusStage = false) {
