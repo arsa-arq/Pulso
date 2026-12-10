@@ -172,6 +172,7 @@
         <label>Puntos de historia<input name="points" type="number" min="0" max="99999" step="0.5"></label>
       </div>
       <label>Épica o entrega<input name="epic" maxlength="80"></label>
+      <label>Depende de<select name="dependsOn" multiple size="4" aria-describedby="depends-hint"></select><small id="depends-hint" class="field-hint"></small></label>
       <label>Prioridad<select name="priority"><option value="">Sin prioridad</option><option value="Alta">Alta</option><option value="Media">Media</option><option value="Baja">Baja</option></select></label>
       <footer class="dialog-actions"><a id="email-task" class="quiet button-link" target="_blank" rel="noopener noreferrer" aria-describedby="email-task-hint"><span class="icon" aria-hidden="true">✉</span>Enviar estado por Gmail</a><button id="delete-task" type="button" class="danger">Eliminar</button><button class="primary">Guardar tarea</button></footer>
       <small id="email-task-hint" class="email-hint"></small>

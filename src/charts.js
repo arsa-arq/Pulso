@@ -1,7 +1,7 @@
 // Vistas del dashboard: burndown, burnup, CFD, roadmap y Gantt.
 import { get, element, button } from "./dom.js";
 import {
-  boardStages, daysBetween, durationNumber, initials, localDate, normalize, shiftDate, sprintTimeline, statusLabels, taskProgress, taskStatus
+  boardStages, daysBetween, dependencyLinks, durationNumber, initials, localDate, normalize, shiftDate, sprintTimeline, statusLabels, taskProgress, taskStatus
 } from "./model.js";
 
 const chartColors = ["#6346ca", "#087c71", "#b05b14", "#216bbb", "#bd4576", "#617d22", "#7052a0"];
@@ -166,6 +166,7 @@ const ganttZooms = new Map([
   ["quarter", { label: "Trimestre", width: 2, tiers: ["year", "quarter"] }]
 ]);
 const ganttGroups = new Map([["owner", "Responsable"], ["epic", "Épica o entrega"], ["stage", "Estado"], ["none", "Sin agrupar"]]);
+let linkObserver;
 let ganttView = { boardId: "", zoom: "week", group: "owner", owner: "", completed: true, scroll: null };
 const monthName = new Intl.DateTimeFormat("es-CO", { month: "short" });
 const shortDateFormat = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short" });
@@ -217,6 +218,11 @@ function ganttLegend() {
     item.prepend(swatch);
     legend.append(item);
   }
+  const dependency = element("li", "", "Dependencia");
+  dependency.prepend(element("span", "gx-link-swatch"));
+  const conflict = element("li", "", "Dependencia en conflicto");
+  conflict.prepend(element("span", "gx-link-swatch gx-link-swatch-conflict"));
+  legend.append(dependency, conflict);
   const milestone = element("li", "", "Hito (solo vencimiento)");
   milestone.prepend(element("span", "gx-milestone-swatch"));
   legend.append(milestone);
@@ -305,6 +311,7 @@ export function renderGantt(board, { openTask, reschedule }) {
     panel.append(element("p", "chart-note", board.tasks.length ? "No hay actividades que coincidan con la vista actual." : "El tablero aún no tiene tareas."));
     return;
   }
+  const links = dependencyLinks(board);
   const dated = items.filter((item) => item.dated);
   let first = dated.reduce((min, item) => item.start < min ? item.start : min, today);
   let last = dated.reduce((max, item) => item.end > max ? item.end : max, today);
@@ -313,8 +320,13 @@ export function renderGantt(board, { openTask, reschedule }) {
   const firstDate = asDate(first);
   if (ganttView.zoom === "day" || ganttView.zoom === "week") first = shiftDate(first, -((firstDate.getDay() + 6) % 7));
   else first = localDate(new Date(firstDate.getFullYear(), ganttView.zoom === "quarter" ? Math.floor(firstDate.getMonth() / 3) * 3 : firstDate.getMonth(), 1));
-  const days = daysBetween(first, last) + 1;
   const dayWidth = zoom.width;
+  const leftRem = matchMedia("(max-width: 540px)").matches ? 10.5 : matchMedia("(max-width: 900px)").matches ? 15
+    : matchMedia("(max-width: 1200px)").matches ? 24 : 29;
+  const available = panel.clientWidth - leftRem * parseFloat(getComputedStyle(document.documentElement).fontSize) - 4;
+  const minimumDays = Math.ceil(available / dayWidth);
+  if (daysBetween(first, last) + 1 < minimumDays) last = shiftDate(first, minimumDays - 1);
+  const days = daysBetween(first, last) + 1;
   const offset = (value) => daysBetween(first, value) * dayWidth;
 
   const gantt = element("div", "gx");
@@ -330,7 +342,7 @@ export function renderGantt(board, { openTask, reschedule }) {
 
   const head = element("div", "gx-row gx-head");
   const columns = element("div", "gx-cells");
-  for (const label of ["Tarea", "Responsable", "Inicio", "Fin", "Días", "Avance"]) columns.append(element("span", "gx-col", label));
+  for (const label of ["Tarea", "Resp.", "Inicio", "Fin", "Días", "Avance"]) columns.append(element("span", "gx-col", label));
   const timeHead = element("div", "gx-lane gx-timehead");
   for (const unit of zoom.tiers) {
     const tier = element("div", "gx-tier");
@@ -343,7 +355,8 @@ export function renderGantt(board, { openTask, reschedule }) {
   }
   timeHead.append(element("span", "gx-today-label", "Hoy"));
   head.append(columns, timeHead);
-  scroller.append(head);
+  const body = element("div", "gx-body");
+  scroller.append(head, body);
 
   const groupKey = (item) => ganttView.group === "owner" ? (item.task.owner || "Sin responsable")
     : ganttView.group === "epic" ? (item.task.epic || "Sin épica")
@@ -379,31 +392,90 @@ export function renderGantt(board, { openTask, reschedule }) {
         lane.append(summary);
       }
       row.append(cells, lane);
-      scroller.append(row);
+      body.append(row);
     }
-    for (const item of groupItems) scroller.append(ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh }));
+    for (const item of groupItems) body.append(ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh, links }));
   }
   gantt.append(scroller);
   panel.append(gantt, ganttLegend(),
     element("p", "chart-note", "Arrastra una barra para moverla o sus extremos para cambiar inicio y fin. Con el teclado: flechas para mover un día y Mayús + flechas para cambiar el fin. Pulsa una barra o un título para editar la tarea."));
   requestAnimationFrame(() => {
     scroller.scrollLeft = ganttView.scroll ?? Math.max(0, offset(today) - 160);
+    drawDependencies(body, links);
   });
+  linkObserver?.disconnect();
+  linkObserver = new ResizeObserver(() => drawDependencies(body, links));
+  linkObserver.observe(body);
 }
 
-function ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh }) {
+function drawDependencies(body, links) {
+  body.querySelector(".gx-links")?.remove();
+  if (!body.isConnected || !links.length) return;
+  const origin = body.getBoundingClientRect();
+  const svgNs = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNs, "svg");
+  svg.classList.add("gx-links");
+  svg.setAttribute("width", body.scrollWidth);
+  svg.setAttribute("height", body.scrollHeight);
+  svg.setAttribute("aria-hidden", "true");
+  const defs = document.createElementNS(svgNs, "defs");
+  for (const kind of ["ok", "conflict"]) {
+    const marker = document.createElementNS(svgNs, "marker");
+    marker.id = "gx-arrow-" + kind;
+    for (const [key, value] of Object.entries({ viewBox: "0 0 8 8", refX: "7", refY: "4", markerWidth: "7", markerHeight: "7", orient: "auto" })) marker.setAttribute(key, value);
+    const head = document.createElementNS(svgNs, "path");
+    head.setAttribute("d", "M0 0 L8 4 L0 8 z");
+    head.setAttribute("class", "gx-arrow-" + kind);
+    marker.append(head);
+    defs.append(marker);
+  }
+  svg.append(defs);
+  for (const link of links) {
+    const from = body.querySelector(`[data-task-id="${CSS.escape(link.from.id)}"]`);
+    const to = body.querySelector(`[data-task-id="${CSS.escape(link.to.id)}"]`);
+    if (!from || !to) continue;
+    const a = from.getBoundingClientRect();
+    const b = to.getBoundingClientRect();
+    const x1 = a.right - origin.left;
+    const y1 = a.top + a.height / 2 - origin.top;
+    const x2 = b.left - origin.left - 1;
+    const y2 = b.top + b.height / 2 - origin.top;
+    const middle = y1 + (y2 > y1 ? 1 : -1) * Math.min(Math.abs(y2 - y1) / 2, 20);
+    const d = x2 - x1 >= 16
+      ? `M${x1} ${y1} H${x1 + 8} V${y2} H${x2}`
+      : `M${x1} ${y1} H${x1 + 8} V${middle} H${x2 - 10} V${y2} H${x2}`;
+    const path = document.createElementNS(svgNs, "path");
+    path.setAttribute("d", d);
+    const kind = link.conflict ? "conflict" : "ok";
+    path.setAttribute("class", "gx-link gx-link-" + kind);
+    path.setAttribute("marker-end", `url(#gx-arrow-${kind})`);
+    const title = document.createElementNS(svgNs, "title");
+    title.textContent = `${link.from.title} → ${link.to.title}${link.conflict ? " (empieza antes de que termine la anterior)" : ""}`;
+    path.append(title);
+    svg.append(path);
+  }
+  body.append(svg);
+}
+
+function ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh, links }) {
   const { task, stage, status } = item;
+  const conflicts = links.filter((link) => link.to.id === task.id && link.conflict);
   const row = element("div", `gx-row gx-task gx-${status}`);
   const cells = element("div", "gx-cells");
   const title = button("gx-title", task.title, () => openTask(task.stage, task));
   title.append(element("small", "", `${stage?.name ?? "Sin estado"} · ${statusLabels[status]}`));
+  if (conflicts.length) {
+    const warning = element("small", "gx-conflict", `⚠ Conflicto con «${conflicts[0].from.title}»`);
+    title.append(warning);
+  }
   const owner = element("span", "gx-owner");
   if (task.owner) {
     const avatar = element("span", "avatar", initials(task.owner));
     const profile = board.owners?.find((entry) => normalize(entry.name) === normalize(task.owner));
     if (profile) avatar.style.backgroundColor = profile.color;
-    avatar.setAttribute("aria-hidden", "true");
-    owner.append(avatar, element("span", "", task.owner));
+    avatar.title = task.owner;
+    avatar.setAttribute("aria-label", "Responsable: " + task.owner);
+    owner.append(avatar);
   } else owner.append(element("span", "gx-muted", "—"));
   const startCell = element("span", "gx-date", item.dated ? shortDate.format(asDate(item.start)) : "—");
   const endCell = element("span", "gx-date", item.dated ? shortDate.format(asDate(item.end)) : "—");

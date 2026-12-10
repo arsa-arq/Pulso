@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
-  prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
+  prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -199,4 +199,36 @@ test("shiftDate y daysBetween operan por días calendario", () => {
   assert.equal(shiftDate("2026-02-27", 3), "2026-03-02");
   assert.equal(daysBetween("2026-02-27", "2026-03-02"), 3);
   assert.equal(daysBetween("2026-03-28", "2026-03-30"), 2);
+});
+
+test("newBoard crea el sprint Semana 1 como predeterminado", () => {
+  const board = newBoard("Obra", "2026-03-02");
+  assert.equal(board.sprints.length, 1);
+  assert.deepEqual([board.sprints[0].name, board.sprints[0].start, board.sprints[0].end], ["Semana 1", "2026-03-02", "2026-03-08"]);
+  assert.equal(board.activeSprintId, board.sprints[0].id);
+  assert.equal(defaultSprintFor(board), board.sprints[0].id);
+  board.sprints.push({ id: "s2", name: "Semana 2" });
+  board.activeSprintId = "s2";
+  assert.equal(defaultSprintFor(board), board.sprints[0].id, "las tareas nuevas siguen yendo a Semana 1");
+  assert.equal(defaultSprintFor({ sprints: [] }), "");
+});
+
+test("dependencyOptions evita ciclos", () => {
+  const board = { tasks: [{ id: "a" }, { id: "b", dependsOn: ["a"] }, { id: "c", dependsOn: ["b"] }, { id: "d" }] };
+  assert.deepEqual(dependencyOptions(board, "a").map((task) => task.id), ["d"]);
+  assert.deepEqual(dependencyOptions(board, "c").map((task) => task.id), ["a", "b", "d"]);
+  assert.equal(dependencyOptions(board, undefined).length, 4);
+});
+
+test("dependencyLinks detecta conflictos de fechas y pendingPredecessors las pendientes", () => {
+  const board = { stages: defaultStages, tasks: [
+    { id: "a", title: "A", stage: "todo", startDate: "2026-03-01", due: "2026-03-05" },
+    { id: "b", title: "B", stage: "todo", startDate: "2026-03-03", due: "2026-03-08", dependsOn: ["a", "x"] },
+    { id: "c", title: "C", stage: "todo", startDate: "2026-03-06", dependsOn: ["a"] },
+    { id: "d", title: "D", stage: "done", due: "2026-03-01" },
+    { id: "e", title: "E", stage: "todo", dependsOn: ["d", "a"] }
+  ] };
+  const links = dependencyLinks(board);
+  assert.deepEqual(links.map((link) => `${link.from.id}>${link.to.id}:${link.conflict}`), ["a>b:true", "a>c:false", "d>e:false", "a>e:false"]);
+  assert.deepEqual(pendingPredecessors(board, board.tasks[4]).map((task) => task.id), ["a"]);
 });

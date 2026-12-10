@@ -3,7 +3,7 @@ import { get, element, button } from "./dom.js";
 import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
-  stageDelays, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber
+  stageDelays, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, dependencyOptions, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { renderGantt, renderRoadmap, renderSprintChart } from "./charts.js";
@@ -288,6 +288,12 @@ function card(task, stage, today, stageTasks) {
   }
   if (task.points !== "" && task.points != null) meta.append(element("span", "badge", task.points + " pts"));
   if (task.epic) meta.append(element("span", "badge badge-epic", task.epic));
+  const waiting = pendingPredecessors(board, task);
+  if (waiting.length) {
+    const badge = element("span", "badge badge-wait", `⛓ Espera ${waiting.length}`);
+    badge.title = "Depende de: " + waiting.map((item) => item.title).join(", ");
+    meta.append(badge);
+  }
   if (task.owner) {
     const profile = board.owners?.find((item) => normalize(item.name) === normalize(task.owner));
     const avatar = element("span", "avatar", initials(task.owner));
@@ -367,7 +373,7 @@ function composer(stage) {
     if (!title) return;
     const board = currentBoard();
     const task = { id: crypto.randomUUID(), title, description: "", stage: stage.id, due: "", startDate: "", priority: "",
-      owner: "", blocked: "", sprintId: board.activeSprintId ?? "", points: "", epic: "" };
+      owner: "", blocked: "", sprintId: defaultSprintFor(board), points: "", epic: "", dependsOn: [] };
     if (!commit((next) => {
       const stored = next.boards.find((item) => item.id === board.id);
       if (task.sprintId && !stored.sprints?.some((sprint) => sprint.id === task.sprintId)) task.sprintId = "";
@@ -462,6 +468,7 @@ function renderDashboard(board) {
     get("dashboard-error").textContent = "";
   }
   get("dashboard-overview").hidden = reportView !== "kanban";
+  document.body.classList.toggle("gantt-wide", reportView === "gantt" && get("dashboard").open);
   get("report-content").replaceChildren();
   if (reportView === "roadmap") renderRoadmap(board);
   else if (reportView === "gantt") renderGantt(board, { openTask, reschedule: rescheduleTask });
@@ -800,7 +807,12 @@ function openTask(stage, task) {
   taskForm.elements.priority.value = task?.priority ?? "";
   const sprints = currentBoard().sprints ?? [];
   taskForm.elements.sprintId.replaceChildren(new Option("Sin sprint", ""), ...sprints.map((sprint) => new Option(sprint.name, sprint.id)));
-  taskForm.elements.sprintId.value = task?.sprintId ?? (!task ? currentBoard().activeSprintId ?? "" : "");
+  taskForm.elements.sprintId.value = task ? task.sprintId ?? "" : defaultSprintFor(currentBoard());
+  const options = dependencyOptions(currentBoard(), task?.id);
+  const picker = taskForm.elements.dependsOn;
+  picker.replaceChildren(...options.map((item) => new Option(item.title, item.id, false, Boolean(task?.dependsOn?.includes(item.id)))));
+  picker.disabled = !options.length;
+  get("depends-hint").textContent = options.length ? "Ctrl o Mayús + clic para elegir varias. La tarea debería empezar cuando terminen estas." : "No hay otras tareas en el tablero.";
   for (const field of ["blocked", "points", "epic"]) taskForm.elements[field].value = task?.[field] ?? "";
   refreshTaskOwners(currentBoard(), task?.owner ?? "");
   updateStatusEmail();
@@ -848,12 +860,15 @@ function saveTask(event) {
     return;
   }
   const { boardId, taskId, initialOwner } = editingTask;
-  const task = { ...values, title, description: values.description.trim(), id: taskId ?? crypto.randomUUID() };
+  const task = { ...values, title, description: values.description.trim(), id: taskId ?? crypto.randomUUID(),
+    dependsOn: [...taskForm.elements.dependsOn.selectedOptions].map((option) => option.value) };
   for (const field of ["owner", "blocked", "epic"]) task[field] = task[field].trim();
   if (!commit((next) => {
     const board = next.boards.find((item) => item.id === boardId);
     if (!boardStages(board).some((stage) => stage.id === task.stage)) throw new Error("El estado ya no existe");
     if (task.sprintId && !board.sprints?.some((sprint) => sprint.id === task.sprintId)) throw new Error("El sprint ya no existe");
+    const allowed = new Set(dependencyOptions(board, taskId).map((item) => item.id));
+    task.dependsOn = task.dependsOn.filter((id) => allowed.has(id));
     const profile = ownerProfile(board, task.owner);
     task.owner = profile?.name ?? task.owner;
     if (!taskId) {
@@ -1047,6 +1062,9 @@ get("delete-task").addEventListener("click", () => {
   if (!commit((next) => {
     const board = next.boards.find((item) => item.id === boardId);
     board.tasks = board.tasks.filter((task) => task.id !== taskId);
+    for (const task of board.tasks) {
+      if (task.dependsOn?.includes(taskId)) task.dependsOn = task.dependsOn.filter((id) => id !== taskId);
+    }
   })) {
     alert(get("status").textContent);
     return;
@@ -1107,7 +1125,7 @@ boardForm.addEventListener("submit", (event) => {
       next.appIcon = boardForm.elements.appIcon.value;
       board.stages = stages;
     } else {
-      const board = { id: crypto.randomUUID(), name, tasks: [] };
+      const board = newBoard(name, localDate(new Date()));
       next.boards.push(board);
       next.activeId = board.id;
     }
@@ -1188,6 +1206,10 @@ function showBoardContent(visible) {
 }
 
 get("toggle-board").addEventListener("click", () => showBoardContent(get("board-content").hidden));
+get("dashboard").addEventListener("toggle", () => {
+  const wide = reportView === "gantt" && get("dashboard").open;
+  if (wide !== document.body.classList.contains("gantt-wide")) renderDashboard(currentBoard());
+});
 get("open-dashboard").addEventListener("click", (event) => {
   event.preventDefault();
   get("dashboard").open = true;

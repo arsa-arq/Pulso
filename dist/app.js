@@ -103,9 +103,21 @@ function recordStage(task, stageId, stages, history) {
   task.stage = stageId;
 }
 
+function newBoard(name, today = localDate(new Date())) {
+  const end = new Date(today + "T00:00:00");
+  end.setDate(end.getDate() + 6);
+  const sprint = { id: crypto.randomUUID(), name: "Semana 1", start: today, end: localDate(end), goal: "" };
+  return { id: crypto.randomUUID(), name, tasks: [], sprints: [sprint], activeSprintId: sprint.id, defaultSprintId: sprint.id };
+}
+
 function initialWorkspace() {
-  const board = { id: crypto.randomUUID(), name: "Mi primer tablero", tasks: [] };
+  const board = newBoard("Mi primer tablero");
   return { version: 1, activeId: board.id, boards: [board] };
+}
+
+function defaultSprintFor(board) {
+  const sprints = board.sprints ?? [];
+  return (sprints.find((sprint) => sprint.id === board.defaultSprintId) ?? sprints.find((sprint) => sprint.id === board.activeSprintId))?.id ?? "";
 }
 
 function validateWorkspace(data) {
@@ -365,6 +377,46 @@ function daysBetween(start, end) {
   return Math.round((Date.parse(end + "T00:00:00Z") - Date.parse(start + "T00:00:00Z")) / 86400000);
 }
 
+function dependents(board, taskId) {
+  const result = new Set();
+  const pending = [taskId];
+  while (pending.length) {
+    const current = pending.pop();
+    for (const task of board.tasks) {
+      if (task.dependsOn?.includes(current) && !result.has(task.id)) {
+        result.add(task.id);
+        pending.push(task.id);
+      }
+    }
+  }
+  return result;
+}
+
+function dependencyOptions(board, taskId) {
+  const blocked = taskId ? dependents(board, taskId) : new Set();
+  return board.tasks.filter((task) => task.id !== taskId && !blocked.has(task.id));
+}
+
+function dependencyLinks(board) {
+  const byId = new Map(board.tasks.map((task) => [task.id, task]));
+  const links = [];
+  for (const task of board.tasks) {
+    for (const id of task.dependsOn ?? []) {
+      const before = byId.get(id);
+      if (!before) continue;
+      const beforeEnd = before.due || before.startDate;
+      const afterStart = task.startDate || task.due;
+      links.push({ from: before, to: task, conflict: Boolean(beforeEnd && afterStart && afterStart < beforeEnd) });
+    }
+  }
+  return links;
+}
+
+function pendingPredecessors(board, task) {
+  const complete = new Set(boardStages(board).filter((stage) => stage.complete).map((stage) => stage.id));
+  return (task.dependsOn ?? []).map((id) => board.tasks.find((item) => item.id === id)).filter((item) => item && !complete.has(item.stage));
+}
+
 // ---- src/storage.js ----
 // Almacenamiento: IndexedDB con respaldo en localStorage.
 
@@ -575,6 +627,7 @@ const ganttZooms = new Map([
   ["quarter", { label: "Trimestre", width: 2, tiers: ["year", "quarter"] }]
 ]);
 const ganttGroups = new Map([["owner", "Responsable"], ["epic", "Épica o entrega"], ["stage", "Estado"], ["none", "Sin agrupar"]]);
+let linkObserver;
 let ganttView = { boardId: "", zoom: "week", group: "owner", owner: "", completed: true, scroll: null };
 const monthName = new Intl.DateTimeFormat("es-CO", { month: "short" });
 const shortDateFormat = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short" });
@@ -626,6 +679,11 @@ function ganttLegend() {
     item.prepend(swatch);
     legend.append(item);
   }
+  const dependency = element("li", "", "Dependencia");
+  dependency.prepend(element("span", "gx-link-swatch"));
+  const conflict = element("li", "", "Dependencia en conflicto");
+  conflict.prepend(element("span", "gx-link-swatch gx-link-swatch-conflict"));
+  legend.append(dependency, conflict);
   const milestone = element("li", "", "Hito (solo vencimiento)");
   milestone.prepend(element("span", "gx-milestone-swatch"));
   legend.append(milestone);
@@ -714,6 +772,7 @@ function renderGantt(board, { openTask, reschedule }) {
     panel.append(element("p", "chart-note", board.tasks.length ? "No hay actividades que coincidan con la vista actual." : "El tablero aún no tiene tareas."));
     return;
   }
+  const links = dependencyLinks(board);
   const dated = items.filter((item) => item.dated);
   let first = dated.reduce((min, item) => item.start < min ? item.start : min, today);
   let last = dated.reduce((max, item) => item.end > max ? item.end : max, today);
@@ -722,8 +781,13 @@ function renderGantt(board, { openTask, reschedule }) {
   const firstDate = asDate(first);
   if (ganttView.zoom === "day" || ganttView.zoom === "week") first = shiftDate(first, -((firstDate.getDay() + 6) % 7));
   else first = localDate(new Date(firstDate.getFullYear(), ganttView.zoom === "quarter" ? Math.floor(firstDate.getMonth() / 3) * 3 : firstDate.getMonth(), 1));
-  const days = daysBetween(first, last) + 1;
   const dayWidth = zoom.width;
+  const leftRem = matchMedia("(max-width: 540px)").matches ? 10.5 : matchMedia("(max-width: 900px)").matches ? 15
+    : matchMedia("(max-width: 1200px)").matches ? 24 : 29;
+  const available = panel.clientWidth - leftRem * parseFloat(getComputedStyle(document.documentElement).fontSize) - 4;
+  const minimumDays = Math.ceil(available / dayWidth);
+  if (daysBetween(first, last) + 1 < minimumDays) last = shiftDate(first, minimumDays - 1);
+  const days = daysBetween(first, last) + 1;
   const offset = (value) => daysBetween(first, value) * dayWidth;
 
   const gantt = element("div", "gx");
@@ -739,7 +803,7 @@ function renderGantt(board, { openTask, reschedule }) {
 
   const head = element("div", "gx-row gx-head");
   const columns = element("div", "gx-cells");
-  for (const label of ["Tarea", "Responsable", "Inicio", "Fin", "Días", "Avance"]) columns.append(element("span", "gx-col", label));
+  for (const label of ["Tarea", "Resp.", "Inicio", "Fin", "Días", "Avance"]) columns.append(element("span", "gx-col", label));
   const timeHead = element("div", "gx-lane gx-timehead");
   for (const unit of zoom.tiers) {
     const tier = element("div", "gx-tier");
@@ -752,7 +816,8 @@ function renderGantt(board, { openTask, reschedule }) {
   }
   timeHead.append(element("span", "gx-today-label", "Hoy"));
   head.append(columns, timeHead);
-  scroller.append(head);
+  const body = element("div", "gx-body");
+  scroller.append(head, body);
 
   const groupKey = (item) => ganttView.group === "owner" ? (item.task.owner || "Sin responsable")
     : ganttView.group === "epic" ? (item.task.epic || "Sin épica")
@@ -788,31 +853,90 @@ function renderGantt(board, { openTask, reschedule }) {
         lane.append(summary);
       }
       row.append(cells, lane);
-      scroller.append(row);
+      body.append(row);
     }
-    for (const item of groupItems) scroller.append(ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh }));
+    for (const item of groupItems) body.append(ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh, links }));
   }
   gantt.append(scroller);
   panel.append(gantt, ganttLegend(),
     element("p", "chart-note", "Arrastra una barra para moverla o sus extremos para cambiar inicio y fin. Con el teclado: flechas para mover un día y Mayús + flechas para cambiar el fin. Pulsa una barra o un título para editar la tarea."));
   requestAnimationFrame(() => {
     scroller.scrollLeft = ganttView.scroll ?? Math.max(0, offset(today) - 160);
+    drawDependencies(body, links);
   });
+  linkObserver?.disconnect();
+  linkObserver = new ResizeObserver(() => drawDependencies(body, links));
+  linkObserver.observe(body);
 }
 
-function ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh }) {
+function drawDependencies(body, links) {
+  body.querySelector(".gx-links")?.remove();
+  if (!body.isConnected || !links.length) return;
+  const origin = body.getBoundingClientRect();
+  const svgNs = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNs, "svg");
+  svg.classList.add("gx-links");
+  svg.setAttribute("width", body.scrollWidth);
+  svg.setAttribute("height", body.scrollHeight);
+  svg.setAttribute("aria-hidden", "true");
+  const defs = document.createElementNS(svgNs, "defs");
+  for (const kind of ["ok", "conflict"]) {
+    const marker = document.createElementNS(svgNs, "marker");
+    marker.id = "gx-arrow-" + kind;
+    for (const [key, value] of Object.entries({ viewBox: "0 0 8 8", refX: "7", refY: "4", markerWidth: "7", markerHeight: "7", orient: "auto" })) marker.setAttribute(key, value);
+    const head = document.createElementNS(svgNs, "path");
+    head.setAttribute("d", "M0 0 L8 4 L0 8 z");
+    head.setAttribute("class", "gx-arrow-" + kind);
+    marker.append(head);
+    defs.append(marker);
+  }
+  svg.append(defs);
+  for (const link of links) {
+    const from = body.querySelector(`[data-task-id="${CSS.escape(link.from.id)}"]`);
+    const to = body.querySelector(`[data-task-id="${CSS.escape(link.to.id)}"]`);
+    if (!from || !to) continue;
+    const a = from.getBoundingClientRect();
+    const b = to.getBoundingClientRect();
+    const x1 = a.right - origin.left;
+    const y1 = a.top + a.height / 2 - origin.top;
+    const x2 = b.left - origin.left - 1;
+    const y2 = b.top + b.height / 2 - origin.top;
+    const middle = y1 + (y2 > y1 ? 1 : -1) * Math.min(Math.abs(y2 - y1) / 2, 20);
+    const d = x2 - x1 >= 16
+      ? `M${x1} ${y1} H${x1 + 8} V${y2} H${x2}`
+      : `M${x1} ${y1} H${x1 + 8} V${middle} H${x2 - 10} V${y2} H${x2}`;
+    const path = document.createElementNS(svgNs, "path");
+    path.setAttribute("d", d);
+    const kind = link.conflict ? "conflict" : "ok";
+    path.setAttribute("class", "gx-link gx-link-" + kind);
+    path.setAttribute("marker-end", `url(#gx-arrow-${kind})`);
+    const title = document.createElementNS(svgNs, "title");
+    title.textContent = `${link.from.title} → ${link.to.title}${link.conflict ? " (empieza antes de que termine la anterior)" : ""}`;
+    path.append(title);
+    svg.append(path);
+  }
+  body.append(svg);
+}
+
+function ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh, links }) {
   const { task, stage, status } = item;
+  const conflicts = links.filter((link) => link.to.id === task.id && link.conflict);
   const row = element("div", `gx-row gx-task gx-${status}`);
   const cells = element("div", "gx-cells");
   const title = button("gx-title", task.title, () => openTask(task.stage, task));
   title.append(element("small", "", `${stage?.name ?? "Sin estado"} · ${statusLabels[status]}`));
+  if (conflicts.length) {
+    const warning = element("small", "gx-conflict", `⚠ Conflicto con «${conflicts[0].from.title}»`);
+    title.append(warning);
+  }
   const owner = element("span", "gx-owner");
   if (task.owner) {
     const avatar = element("span", "avatar", initials(task.owner));
     const profile = board.owners?.find((entry) => normalize(entry.name) === normalize(task.owner));
     if (profile) avatar.style.backgroundColor = profile.color;
-    avatar.setAttribute("aria-hidden", "true");
-    owner.append(avatar, element("span", "", task.owner));
+    avatar.title = task.owner;
+    avatar.setAttribute("aria-label", "Responsable: " + task.owner);
+    owner.append(avatar);
   } else owner.append(element("span", "gx-muted", "—"));
   const startCell = element("span", "gx-date", item.dated ? shortDate.format(asDate(item.start)) : "—");
   const endCell = element("span", "gx-date", item.dated ? shortDate.format(asDate(item.end)) : "—");
@@ -1208,6 +1332,12 @@ function card(task, stage, today, stageTasks) {
   }
   if (task.points !== "" && task.points != null) meta.append(element("span", "badge", task.points + " pts"));
   if (task.epic) meta.append(element("span", "badge badge-epic", task.epic));
+  const waiting = pendingPredecessors(board, task);
+  if (waiting.length) {
+    const badge = element("span", "badge badge-wait", `⛓ Espera ${waiting.length}`);
+    badge.title = "Depende de: " + waiting.map((item) => item.title).join(", ");
+    meta.append(badge);
+  }
   if (task.owner) {
     const profile = board.owners?.find((item) => normalize(item.name) === normalize(task.owner));
     const avatar = element("span", "avatar", initials(task.owner));
@@ -1287,7 +1417,7 @@ function composer(stage) {
     if (!title) return;
     const board = currentBoard();
     const task = { id: crypto.randomUUID(), title, description: "", stage: stage.id, due: "", startDate: "", priority: "",
-      owner: "", blocked: "", sprintId: board.activeSprintId ?? "", points: "", epic: "" };
+      owner: "", blocked: "", sprintId: defaultSprintFor(board), points: "", epic: "", dependsOn: [] };
     if (!commit((next) => {
       const stored = next.boards.find((item) => item.id === board.id);
       if (task.sprintId && !stored.sprints?.some((sprint) => sprint.id === task.sprintId)) task.sprintId = "";
@@ -1382,6 +1512,7 @@ function renderDashboard(board) {
     get("dashboard-error").textContent = "";
   }
   get("dashboard-overview").hidden = reportView !== "kanban";
+  document.body.classList.toggle("gantt-wide", reportView === "gantt" && get("dashboard").open);
   get("report-content").replaceChildren();
   if (reportView === "roadmap") renderRoadmap(board);
   else if (reportView === "gantt") renderGantt(board, { openTask, reschedule: rescheduleTask });
@@ -1720,7 +1851,12 @@ function openTask(stage, task) {
   taskForm.elements.priority.value = task?.priority ?? "";
   const sprints = currentBoard().sprints ?? [];
   taskForm.elements.sprintId.replaceChildren(new Option("Sin sprint", ""), ...sprints.map((sprint) => new Option(sprint.name, sprint.id)));
-  taskForm.elements.sprintId.value = task?.sprintId ?? (!task ? currentBoard().activeSprintId ?? "" : "");
+  taskForm.elements.sprintId.value = task ? task.sprintId ?? "" : defaultSprintFor(currentBoard());
+  const options = dependencyOptions(currentBoard(), task?.id);
+  const picker = taskForm.elements.dependsOn;
+  picker.replaceChildren(...options.map((item) => new Option(item.title, item.id, false, Boolean(task?.dependsOn?.includes(item.id)))));
+  picker.disabled = !options.length;
+  get("depends-hint").textContent = options.length ? "Ctrl o Mayús + clic para elegir varias. La tarea debería empezar cuando terminen estas." : "No hay otras tareas en el tablero.";
   for (const field of ["blocked", "points", "epic"]) taskForm.elements[field].value = task?.[field] ?? "";
   refreshTaskOwners(currentBoard(), task?.owner ?? "");
   updateStatusEmail();
@@ -1768,12 +1904,15 @@ function saveTask(event) {
     return;
   }
   const { boardId, taskId, initialOwner } = editingTask;
-  const task = { ...values, title, description: values.description.trim(), id: taskId ?? crypto.randomUUID() };
+  const task = { ...values, title, description: values.description.trim(), id: taskId ?? crypto.randomUUID(),
+    dependsOn: [...taskForm.elements.dependsOn.selectedOptions].map((option) => option.value) };
   for (const field of ["owner", "blocked", "epic"]) task[field] = task[field].trim();
   if (!commit((next) => {
     const board = next.boards.find((item) => item.id === boardId);
     if (!boardStages(board).some((stage) => stage.id === task.stage)) throw new Error("El estado ya no existe");
     if (task.sprintId && !board.sprints?.some((sprint) => sprint.id === task.sprintId)) throw new Error("El sprint ya no existe");
+    const allowed = new Set(dependencyOptions(board, taskId).map((item) => item.id));
+    task.dependsOn = task.dependsOn.filter((id) => allowed.has(id));
     const profile = ownerProfile(board, task.owner);
     task.owner = profile?.name ?? task.owner;
     if (!taskId) {
@@ -1967,6 +2106,9 @@ get("delete-task").addEventListener("click", () => {
   if (!commit((next) => {
     const board = next.boards.find((item) => item.id === boardId);
     board.tasks = board.tasks.filter((task) => task.id !== taskId);
+    for (const task of board.tasks) {
+      if (task.dependsOn?.includes(taskId)) task.dependsOn = task.dependsOn.filter((id) => id !== taskId);
+    }
   })) {
     alert(get("status").textContent);
     return;
@@ -2027,7 +2169,7 @@ boardForm.addEventListener("submit", (event) => {
       next.appIcon = boardForm.elements.appIcon.value;
       board.stages = stages;
     } else {
-      const board = { id: crypto.randomUUID(), name, tasks: [] };
+      const board = newBoard(name, localDate(new Date()));
       next.boards.push(board);
       next.activeId = board.id;
     }
@@ -2108,6 +2250,10 @@ function showBoardContent(visible) {
 }
 
 get("toggle-board").addEventListener("click", () => showBoardContent(get("board-content").hidden));
+get("dashboard").addEventListener("toggle", () => {
+  const wide = reportView === "gantt" && get("dashboard").open;
+  if (wide !== document.body.classList.contains("gantt-wide")) renderDashboard(currentBoard());
+});
 get("open-dashboard").addEventListener("click", (event) => {
   event.preventDefault();
   get("dashboard").open = true;

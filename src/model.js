@@ -80,9 +80,21 @@ export function recordStage(task, stageId, stages, history) {
   task.stage = stageId;
 }
 
+export function newBoard(name, today = localDate(new Date())) {
+  const end = new Date(today + "T00:00:00");
+  end.setDate(end.getDate() + 6);
+  const sprint = { id: crypto.randomUUID(), name: "Semana 1", start: today, end: localDate(end), goal: "" };
+  return { id: crypto.randomUUID(), name, tasks: [], sprints: [sprint], activeSprintId: sprint.id, defaultSprintId: sprint.id };
+}
+
 export function initialWorkspace() {
-  const board = { id: crypto.randomUUID(), name: "Mi primer tablero", tasks: [] };
+  const board = newBoard("Mi primer tablero");
   return { version: 1, activeId: board.id, boards: [board] };
+}
+
+export function defaultSprintFor(board) {
+  const sprints = board.sprints ?? [];
+  return (sprints.find((sprint) => sprint.id === board.defaultSprintId) ?? sprints.find((sprint) => sprint.id === board.activeSprintId))?.id ?? "";
 }
 
 export function validateWorkspace(data) {
@@ -340,4 +352,44 @@ export function shiftDate(value, days) {
 
 export function daysBetween(start, end) {
   return Math.round((Date.parse(end + "T00:00:00Z") - Date.parse(start + "T00:00:00Z")) / 86400000);
+}
+
+export function dependents(board, taskId) {
+  const result = new Set();
+  const pending = [taskId];
+  while (pending.length) {
+    const current = pending.pop();
+    for (const task of board.tasks) {
+      if (task.dependsOn?.includes(current) && !result.has(task.id)) {
+        result.add(task.id);
+        pending.push(task.id);
+      }
+    }
+  }
+  return result;
+}
+
+export function dependencyOptions(board, taskId) {
+  const blocked = taskId ? dependents(board, taskId) : new Set();
+  return board.tasks.filter((task) => task.id !== taskId && !blocked.has(task.id));
+}
+
+export function dependencyLinks(board) {
+  const byId = new Map(board.tasks.map((task) => [task.id, task]));
+  const links = [];
+  for (const task of board.tasks) {
+    for (const id of task.dependsOn ?? []) {
+      const before = byId.get(id);
+      if (!before) continue;
+      const beforeEnd = before.due || before.startDate;
+      const afterStart = task.startDate || task.due;
+      links.push({ from: before, to: task, conflict: Boolean(beforeEnd && afterStart && afterStart < beforeEnd) });
+    }
+  }
+  return links;
+}
+
+export function pendingPredecessors(board, task) {
+  const complete = new Set(boardStages(board).filter((stage) => stage.complete).map((stage) => stage.id));
+  return (task.dependsOn ?? []).map((id) => board.tasks.find((item) => item.id === id)).filter((item) => item && !complete.has(item.stage));
 }
