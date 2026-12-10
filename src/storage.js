@@ -32,13 +32,18 @@ export async function openStorage() {
     return {
       kind: "indexeddb",
       load: async () => (await run("readonly", (store) => store.get("current"))) ?? null,
-      save: (text) => run("readwrite", (store) => store.put(text, "current"))
+      save: (text) => run("readwrite", (store) => store.put(text, "current")),
+      // Archivo .json vinculado (FileSystemFileHandle). Se guarda aparte de los datos.
+      loadHandle: async () => (await run("readonly", (store) => store.get("fileHandle"))) ?? null,
+      saveHandle: (handle) => run("readwrite", (store) => handle ? store.put(handle, "fileHandle") : store.delete("fileHandle"))
     };
   } catch {
     return {
       kind: "localstorage",
       load: async () => localStorage.getItem(storageKey),
-      save: async (text) => localStorage.setItem(storageKey, text)
+      save: async (text) => localStorage.setItem(storageKey, text),
+      loadHandle: async () => null,
+      saveHandle: async () => {}
     };
   }
 }

@@ -52,7 +52,12 @@ Cada tablero puede guardar varios sprints con fechas y meta propias. En cada tar
 
 Los datos se guardan en el perfil del navegador, en IndexedDB. La primera vez que se abre esta versión, Pulso copia los datos que tenía en `localStorage`. Esa copia antigua se conserva como respaldo. Si el navegador no permite IndexedDB, Pulso sigue usando `localStorage`. La cabecera muestra el tamaño de los datos y avisa si el espacio del navegador supera el 80 %.
 
-**Descargar copia** (al pie del menú lateral) exporta un JSON con fecha (`pulso-tableros-AAAA-MM-DD.json`). **Importar copia** restaura un JSON exportado. Pulso valida el archivo, pide confirmación y antes descarga una copia de los datos actuales (`pulso-antes-de-importar-…`). La importación reemplaza todos los tableros. Las pestañas abiertas de Pulso se sincronizan entre sí. Para revisar el diseño móvil durante la etapa local, activa la vista de dispositivo en las herramientas de desarrollo del navegador.
+**Guardar datos** (al pie del menú lateral) guarda todos los tableros, tareas, responsables y la configuración en un solo archivo `.json`:
+
+- **Archivo en este equipo**: en Chrome o Edge eliges dónde guardar el archivo (por ejemplo en OneDrive o en la carpeta de Google Drive para escritorio) y Pulso lo recuerda; puede guardarlo automáticamente con cada cambio. En otros navegadores se descarga. **Abrir archivo .json** reemplaza los datos por los del archivo, con confirmación y una copia previa descargada.
+- **Google Drive**: con un ID de cliente de Google (se crea una vez en Google Cloud; los pasos están dentro de la ventana) Pulso guarda y carga «Pulso - datos.json» en tu Drive, también de forma automática. Solo pide acceso a los archivos que él mismo crea (permiso `drive.file`). Google pide confirmar la conexión cada vez que se abre Pulso.
+
+La configuración de guardado se recuerda en cada navegador.
 
 ### Vida del tablero y menú contraído
 
@@ -68,7 +73,7 @@ El botón **⚙** de la esquina superior derecha abre la configuración de la ap
 2. **Apariencia**: color del menú lateral desplegado y de la barra de iconos cuando está oculto (el texto se ajusta solo para que se lea bien), tipo de letra de la aplicación (puede cargar las fuentes del sistema) y tamaño del texto (compacto o normal).
 3. **Calendario y festivos**: calendario de Colombia, México, España o personalizado; día de inicio de la semana; días no laborables; y lista de festivos por año. **Cargar festivos oficiales** trae los del país y año elegidos (Colombia según la Ley 51 de 1983 e incluye, desde 2027, el 9 de julio de la Ley 2578 de 2026; México según el artículo 74 de la Ley Federal del Trabajo; España, solo los nacionales). Se pueden editar, quitar o añadir festivos propios. Los festivos y días no laborables se sombrean en el Gantt y la vida remanente de cada tarea indica también los días hábiles.
 4. **Alertas y tarjetas**: con cuántos días de anticipación se marca una tarea como «Pronto» y si las tarjetas muestran la vida remanente (⏳).
-5. **Datos y copias de seguridad**: espacio usado, fecha de la última copia, recordatorio de copia (la cabecera muestra «Copia pendiente» cuando toca) y accesos a descargar o importar una copia.
+5. **Datos y copias de seguridad**: espacio usado, fecha de la última copia, recordatorio de copia (la cabecera muestra «Copia pendiente» cuando toca) y acceso a **Guardar datos**.
 
 ### Informes
 

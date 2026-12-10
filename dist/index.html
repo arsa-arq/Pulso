@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=321e35bae7">
-  <script src="app.js?v=dcb70ff35c" defer></script>
+  <link rel="stylesheet" href="style.css?v=410ec329ef">
+  <script src="app.js?v=bb4d0e9c3c" defer></script>
 </head>
 <body>
   <header class="top">
@@ -41,8 +41,7 @@
       <button id="configure-board" class="quiet" type="button"><span class="icon icon-settings" aria-hidden="true">⚙︎</span>Configurar tablero</button>
       <hr class="sidebar-sep">
       <button id="open-reports" class="quiet" type="button"><span class="icon" aria-hidden="true">▤</span>Informes</button>
-      <button id="export" class="quiet" type="button" title="Descarga una copia de todos los tableros (archivo JSON)"><span class="icon" aria-hidden="true">↓</span>Descargar copia</button>
-      <button id="import" class="quiet" type="button"><span class="icon" aria-hidden="true">↑</span>Importar copia</button>
+      <button id="open-data" class="quiet" type="button" title="Guarda o abre todos los tableros y tareas en un archivo .json, en tu equipo o en Google Drive"><span class="icon" aria-hidden="true">⤓</span>Guardar datos</button>
       <input id="import-file" type="file" accept="application/json,.json" hidden>
     </div>
   </aside>
@@ -250,6 +249,46 @@
       </div>
     </form>
   </dialog>
+  <dialog id="data-dialog" class="data-dialog" aria-labelledby="data-heading">
+    <form id="data-form" method="dialog">
+      <header class="dialog-heading"><h2 id="data-heading">Guardar datos</h2><button type="button" class="quiet close" aria-label="Cerrar">×</button></header>
+      <p class="field-hint">Un solo archivo <strong>.json</strong> con todos los tableros, tareas, responsables y la configuración.</p>
+      <section class="data-block" aria-labelledby="file-heading">
+        <h3 id="file-heading">💻 Archivo en este equipo</h3>
+        <p id="file-status" class="data-status"></p>
+        <div class="data-actions">
+          <button type="button" id="file-save" class="accent-button">⤓ Guardar en archivo .json</button>
+          <button type="button" id="file-save-as" class="quiet">Guardar en otro archivo…</button>
+          <button type="button" id="file-open" class="quiet">⤒ Abrir archivo .json</button>
+        </div>
+        <label class="quick-check" id="file-auto-row"><input type="checkbox" id="file-auto"> Guardar automáticamente en el archivo vinculado con cada cambio</label>
+      </section>
+      <section class="data-block" aria-labelledby="drive-heading">
+        <h3 id="drive-heading">☁ Google Drive</h3>
+        <p id="drive-status" class="data-status"></p>
+        <label>ID de cliente de Google<input id="drive-client" autocomplete="off" spellcheck="false" placeholder="123456789-abc.apps.googleusercontent.com"></label>
+        <div class="data-actions">
+          <button type="button" id="drive-connect" class="accent-button">Conectar con Google Drive</button>
+          <button type="button" id="drive-save" class="quiet">⤓ Guardar en Drive ahora</button>
+          <button type="button" id="drive-load" class="quiet">⤒ Cargar desde Drive</button>
+          <button type="button" id="drive-disconnect" class="quiet">Desconectar</button>
+        </div>
+        <label class="quick-check"><input type="checkbox" id="drive-auto"> Guardar automáticamente en Drive con cada cambio</label>
+        <details class="drive-help">
+          <summary>Cómo obtener el ID de cliente (una sola vez, gratis)</summary>
+          <ol>
+            <li>Entra a <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Google Cloud</a> con tu cuenta de Google y crea un proyecto llamado «Pulso».</li>
+            <li>En <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer">Google Drive API</a> pulsa <strong>Habilitar</strong>.</li>
+            <li>En <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">Google Auth Platform</a> pulsa <strong>Comenzar</strong>: nombre «Pulso», tu correo, público <strong>Externo</strong>. En <strong>Público</strong>, agrega tu correo como usuario de prueba.</li>
+            <li>En <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Clientes</a> pulsa <strong>Crear cliente</strong>, tipo <strong>Aplicación web</strong>. En <strong>Orígenes autorizados de JavaScript</strong> agrega <code id="drive-origin"></code> y también <code>https://arsa-arq.github.io</code> y <code>http://127.0.0.1:4317</code>.</li>
+            <li>Copia el <strong>ID de cliente</strong> (termina en .apps.googleusercontent.com), pégalo arriba y pulsa <strong>Conectar con Google Drive</strong>.</li>
+          </ol>
+          <p class="field-hint">Pulso solo pide permiso para los archivos que él mismo crea en tu Drive (no ve tus demás archivos). El archivo se llama «Pulso - datos.json».</p>
+        </details>
+      </section>
+      <p id="data-error" role="alert"></p>
+    </form>
+  </dialog>
   <dialog id="report-dialog" class="report-dialog" aria-labelledby="report-heading">
     <div class="report-shell">
       <header class="dialog-heading report-heading">
@@ -321,10 +360,9 @@
       <details class="board-settings" data-settings="data">
         <summary>5. Datos y copias de seguridad</summary>
         <p id="settings-storage" class="field-hint"></p>
-        <label>Recordar descargar una copia cada (días, 0 = nunca)<input type="number" name="reminderDays" min="0" max="365" step="1"></label>
+        <label>Recordar guardar una copia cada (días, 0 = nunca)<input type="number" name="reminderDays" min="0" max="365" step="1"></label>
         <div class="settings-data-actions">
-          <button type="button" id="settings-export" class="quiet">↓ Descargar copia ahora</button>
-          <button type="button" id="settings-import" class="quiet">↑ Importar copia</button>
+          <button type="button" id="settings-data" class="quiet">⤓ Guardar datos (.json y Google Drive)</button>
         </div>
       </details>
       <p id="settings-error" role="alert"></p>

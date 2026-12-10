@@ -767,3 +767,18 @@ dialog.task-dialog{width:min(100% - 1.5rem,86rem)}
 .task-dialog .subtask-meta{grid-column:2;white-space:normal;font-size:.75rem}
 .task-dialog .inline-add{flex-wrap:wrap}
 .task-dialog .inline-add input{flex:1 1 10rem}
+
+/* Guardar datos */
+dialog.data-dialog{width:min(100% - 1.5rem,46rem)}
+.data-block{display:grid;gap:.45rem;padding:.6rem .7rem;border:1px solid var(--line);border-radius:8px;background:var(--paper,#fff)}
+.data-block h3{margin:0;font-size:.95rem}
+.data-status{margin:0;font-size:.8125rem;color:var(--muted)}
+.data-status.ok{color:#0b6b52}
+.data-status.warn{color:#9a4a00}
+.data-actions{display:flex;flex-wrap:wrap;gap:.4rem}
+.data-actions [hidden],#file-auto-row[hidden]{display:none!important}
+.drive-help summary{cursor:pointer;font-weight:650;font-size:.875rem}
+.drive-help ol{margin:.4rem 0;padding-left:1.2rem;display:grid;gap:.3rem;font-size:.8125rem}
+.drive-help code{font-size:.75rem;background:var(--tint);padding:0 .2rem;border-radius:3px;word-break:break-all}
+#data-error:empty{display:none}
+#data-error{margin:0;color:#a3243b;font-weight:600}

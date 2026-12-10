@@ -9,6 +9,10 @@ import {
 import { formatBytes, openStorage } from "./storage.js";
 import { iconGallery, iconBackgrounds, iconSvg, legacyIcons } from "./icons.js";
 import { renderGantt, renderRoadmap, renderSprintChart } from "./charts.js";
+import {
+  syncState, updateSyncState, canLinkFile, pickSaveFile, writeFileHandle, filePermission,
+  driveConnected, connectDrive, disconnectDrive, findDriveFile, saveToDrive, loadFromDrive, driveFileName
+} from "./sync.js";
 const daysUntil = (from, to) => Math.max(0, Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000));
 const shortDay = (value) => dateFormat.format(new Date(value + "T00:00:00"));
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -50,6 +54,7 @@ function persist(data) {
     saveError = false;
     channel?.postMessage(text);
     checkStorage(text.length);
+    scheduleAutosave();
   }, () => {
     saveError = true;
     get("status").textContent = "No se pudo guardar el último cambio. Descarga una copia de los tableros y revisa el espacio del navegador.";
@@ -73,22 +78,22 @@ async function checkStorage(dataSize) {
       warning = `El espacio del navegador para Pulso está al ${Math.round(estimate.usage / estimate.quota * 100)} %. Descarga una copia de los tableros.`;
     }
   }
-  const backups = appSettings().backups;
+  const backups = { ...appSettings().backups, lastExport: lastBackupDay() };
   const reminder = Number(backups.reminderDays ?? 0);
   if (!warning && reminder > 0) {
     const today = localDate(new Date());
     const due = !backups.lastExport || daysUntil(backups.lastExport, today) >= reminder;
     if (due) {
       text += " · Copia pendiente";
-      warning = backups.lastExport ? `Han pasado ${daysUntil(backups.lastExport, today)} días desde la última copia. Descarga una copia de los tableros.`
-        : "Aún no has descargado una copia de los tableros.";
+      warning = backups.lastExport ? `Han pasado ${daysUntil(backups.lastExport, today)} días desde la última copia. Usa «Guardar datos» en el menú lateral.`
+        : "Aún no has guardado una copia de los tableros. Usa «Guardar datos» en el menú lateral.";
       label.textContent = text;
       label.classList.add("local-warning");
       label.title = warning;
       return;
     }
   }
-  label.textContent = text;
+  label.textContent = text + syncSummary();
   label.classList.toggle("local-warning", Boolean(warning));
   label.title = warning;
   if (warning && !saveError) get("status").textContent = warning;
@@ -112,10 +117,10 @@ async function start() {
     if (prepareWorkspace(workspace) || !saved || migrated) await storage.save(JSON.stringify(workspace));
     main.inert = false;
     checkStorage(JSON.stringify(workspace).length);
+    restoreFileLink();
   } catch {
     workspace = initialWorkspace();
     get("status").textContent = "Pulso no pudo abrir los datos guardados. Revisa los permisos del navegador y recarga la página, o importa una copia.";
-    get("export").hidden = true;
     document.querySelector("header").after(get("status"));
   }
   render();
@@ -1926,8 +1931,147 @@ get("report-views").addEventListener("click", (event) => {
   for (const tab of get("report-views").children) tab.setAttribute("aria-pressed", String(tab === view));
   renderDashboard(currentBoard());
 });
+// ---- Guardar datos: archivo .json en el equipo y Google Drive ----
+const dataDialog = get("data-dialog");
+const dataReady = () => !document.querySelector("main").inert;
+const workspaceText = () => JSON.stringify(workspace, null, 2);
+const timeFormat = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+let fileHandle = null;
+let autosaveTimer = 0;
+let autosaving = Promise.resolve();
+let driveProblem = "";
+let fileProblem = "";
+
+function lastBackupDay() {
+  const days = [appSettings().backups.lastExport, syncState().lastBackup].filter(Boolean).sort();
+  return days.at(-1) ?? "";
+}
+
+function markBackup(kind) {
+  const now = new Date().toISOString();
+  updateSyncState({ lastBackup: localDate(new Date()), [kind]: now });
+}
+
+function syncSummary() {
+  const state = syncState();
+  const parts = [];
+  if (state.fileAuto && fileHandle) parts.push(fileProblem ? "Archivo en pausa" : "Archivo ✓");
+  if (state.driveAuto && state.driveFileId) parts.push(driveProblem || !driveConnected() ? "Drive en pausa" : "Drive ✓");
+  return parts.length ? " · " + parts.join(" · ") : "";
+}
+
+function refreshStorageLabel() {
+  checkStorage(JSON.stringify(workspace).length);
+}
+
+function scheduleAutosave() {
+  if (!dataReady()) return;
+  const state = syncState();
+  if (!(state.fileAuto && fileHandle) && !(state.driveAuto && state.driveFileId)) return;
+  const token = ++autosaveTimer;
+  setTimeout(() => {
+    if (token === autosaveTimer) autosaving = autosaving.then(autosave, autosave);
+  }, 2000);
+}
+
+async function autosave() {
+  const state = syncState();
+  const text = workspaceText();
+  if (state.fileAuto && fileHandle) {
+    try {
+      if (!await filePermission(fileHandle)) throw new Error("sin permiso");
+      await writeFileHandle(fileHandle, text);
+      fileProblem = "";
+      markBackup("lastFileSave");
+    } catch {
+      fileProblem = "El guardado automático en el archivo está en pausa. Abre «Guardar datos» y pulsa «Guardar en archivo .json» para reanudarlo.";
+    }
+  }
+  if (state.driveAuto && state.driveFileId) {
+    if (!driveConnected()) {
+      driveProblem = "El guardado automático en Drive está en pausa: pulsa «Conectar con Google Drive» en «Guardar datos».";
+    } else {
+      try {
+        const file = await saveToDrive(text, state.driveFileId);
+        updateSyncState({ driveFileId: file.id, driveLink: file.webViewLink ?? "" });
+        driveProblem = "";
+        markBackup("lastDriveSave");
+      } catch (error) {
+        driveProblem = error.message;
+      }
+    }
+  }
+  refreshStorageLabel();
+  if (dataDialog.open) renderDataDialog();
+}
+
+function renderDataDialog() {
+  const state = syncState();
+  const ready = dataReady();
+  const fileStatus = get("file-status");
+  const when = (value) => value ? timeFormat.format(new Date(value)) : "";
+  if (!canLinkFile) {
+    fileStatus.textContent = "Este navegador descarga el archivo en tu carpeta de Descargas. Para vincular un archivo y guardarlo automáticamente usa Chrome o Edge.";
+    fileStatus.className = "data-status";
+  } else if (fileHandle) {
+    fileStatus.textContent = fileProblem || `Vinculado a «${fileHandle.name}»${state.lastFileSave ? " · último guardado " + when(state.lastFileSave) : ""}`;
+    fileStatus.className = "data-status " + (fileProblem ? "warn" : "ok");
+  } else {
+    fileStatus.textContent = "Elige dónde guardar el archivo (por ejemplo, en tu carpeta de OneDrive o de Google Drive para escritorio). Pulso lo recordará.";
+    fileStatus.className = "data-status";
+  }
+  get("file-save").textContent = fileHandle ? `⤓ Guardar en «${fileHandle.name}»` : "⤓ Guardar en archivo .json";
+  get("file-save-as").hidden = !canLinkFile || !fileHandle;
+  get("file-auto-row").hidden = !canLinkFile || !fileHandle;
+  get("file-auto").checked = Boolean(state.fileAuto);
+  for (const id of ["file-save", "file-save-as", "drive-save"]) get(id).disabled = !ready;
+
+  const connected = driveConnected();
+  const driveStatus = get("drive-status");
+  if (!state.driveClientId) {
+    driveStatus.textContent = "Pega el ID de cliente de Google y pulsa Conectar. Si aún no lo tienes, abre «Cómo obtener el ID de cliente».";
+    driveStatus.className = "data-status";
+  } else if (!connected) {
+    driveStatus.textContent = driveProblem || (state.driveFileId ? `Sin conexión activa. Pulsa Conectar para usar «${driveFileName}» (Google pide confirmar cada vez que abres Pulso).` : "Listo para conectar.");
+    driveStatus.className = "data-status" + (driveProblem ? " warn" : "");
+  } else {
+    driveStatus.replaceChildren(state.driveFileId
+      ? `Conectado · «${driveFileName}»${state.lastDriveSave ? " · último guardado " + when(state.lastDriveSave) : ""}`
+      : "Conectado. Pulsa «Guardar en Drive ahora» para crear el archivo.");
+    if (state.driveLink) {
+      const link = element("a", "", "Abrir en Drive");
+      link.href = state.driveLink;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      driveStatus.append(" · ", link);
+    }
+    driveStatus.className = "data-status " + (driveProblem ? "warn" : "ok");
+    if (driveProblem) driveStatus.prepend(driveProblem + " ");
+  }
+  const client = get("drive-client");
+  if (document.activeElement !== client) client.value = state.driveClientId ?? "";
+  get("drive-connect").textContent = connected ? "Reconectar" : "Conectar con Google Drive";
+  get("drive-connect").className = connected ? "quiet" : "accent-button";
+  get("drive-save").hidden = !connected;
+  get("drive-load").hidden = !connected || !state.driveFileId;
+  get("drive-disconnect").hidden = !connected;
+  get("drive-auto").checked = Boolean(state.driveAuto);
+  get("drive-auto").disabled = !state.driveClientId;
+  get("drive-origin").textContent = window.location.origin;
+}
+
+function openDataDialog() {
+  get("data-error").textContent = "";
+  renderDataDialog();
+  if (!dataDialog.open) dataDialog.showModal();
+}
+
+function dataError(message) {
+  get("data-error").textContent = message;
+}
+
 function downloadWorkspace(name) {
-  const blob = new Blob([JSON.stringify(workspace, null, 2)], { type: "application/json" });
+  const blob = new Blob([workspaceText()], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const link = element("a");
   link.href = url;
@@ -1936,15 +2080,65 @@ function downloadWorkspace(name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function exportWorkspace() {
-  commit((next) => {
-    next.settings.backups.lastExport = localDate(new Date());
-  });
-  downloadWorkspace("pulso-tableros");
-  render();
+async function saveToFile(chooseNew = false) {
+  dataError("");
+  if (!dataReady()) return;
+  if (!canLinkFile) {
+    downloadWorkspace("pulso-datos");
+    markBackup("lastFileSave");
+    refreshStorageLabel();
+    renderDataDialog();
+    return;
+  }
+  try {
+    let handle = chooseNew ? null : fileHandle;
+    if (handle && !await filePermission(handle, true)) handle = null;
+    if (!handle) handle = await pickSaveFile();
+    await writeFileHandle(handle, workspaceText());
+    fileHandle = handle;
+    fileProblem = "";
+    await storage.saveHandle?.(handle).catch(() => {});
+    markBackup("lastFileSave");
+    if (chooseNew || !syncState().fileLinked) updateSyncState({ fileLinked: true, fileAuto: syncState().fileAuto ?? true });
+  } catch (error) {
+    if (error?.name !== "AbortError") dataError("No se pudo guardar el archivo. " + (error?.message ?? ""));
+  }
+  refreshStorageLabel();
+  renderDataDialog();
 }
-get("export").addEventListener("click", exportWorkspace);
-get("import").addEventListener("click", () => get("import-file").click());
+
+async function replaceWorkspace(imported, label) {
+  const tasks = imported.boards.reduce((total, board) => total + board.tasks.length, 0);
+  const question = `¿Reemplazar todos los tableros actuales por ${label}? ` +
+    `Contiene ${imported.boards.length} tablero(s) y ${tasks} tarea(s). ` +
+    "Antes se descargará una copia de los datos actuales.";
+  if (!confirm(question)) return false;
+  if (dataReady()) downloadWorkspace("pulso-antes-de-abrir");
+  prepareWorkspace(imported);
+  workspace = imported;
+  document.querySelector("main").inert = false;
+  get("status").textContent = "";
+  await persist(workspace);
+  if (!saveError) get("status").textContent = `Datos abiertos: ${imported.boards.length} tablero(s) y ${tasks} tarea(s).`;
+  activeStage = "todo";
+  get("search").value = "";
+  render();
+  return true;
+}
+
+get("open-data").addEventListener("click", openDataDialog);
+get("settings-data").addEventListener("click", () => {
+  settingsDialog.close();
+  openDataDialog();
+});
+dataDialog.querySelector(".close").addEventListener("click", () => dataDialog.close());
+get("file-save").addEventListener("click", () => saveToFile(false));
+get("file-save-as").addEventListener("click", () => saveToFile(true));
+get("file-open").addEventListener("click", () => get("import-file").click());
+get("file-auto").addEventListener("change", (event) => {
+  updateSyncState({ fileAuto: event.target.checked });
+  refreshStorageLabel();
+});
 get("import-file").addEventListener("change", async (event) => {
   const [file] = event.target.files;
   event.target.value = "";
@@ -1953,26 +2147,97 @@ get("import-file").addEventListener("change", async (event) => {
   try {
     imported = validateWorkspace(JSON.parse(await file.text()));
   } catch (error) {
-    get("status").textContent = `No se importó «${file.name}». ${error instanceof SyntaxError ? "El archivo no es un JSON válido." : error.message}`;
+    const message = `No se abrió «${file.name}». ${error instanceof SyntaxError ? "El archivo no es un JSON válido." : error.message}`;
+    get("status").textContent = message;
+    dataError(message);
     return;
   }
-  const tasks = imported.boards.reduce((total, board) => total + board.tasks.length, 0);
-  const question = `¿Reemplazar todos los tableros actuales por la copia «${file.name}»? ` +
-    `Contiene ${imported.boards.length} tablero(s) y ${tasks} tarea(s). ` +
-    "Antes se descargará una copia de los datos actuales.";
-  if (!confirm(question)) return;
-  if (!document.querySelector("main").inert) downloadWorkspace("pulso-antes-de-importar");
-  prepareWorkspace(imported);
-  workspace = imported;
-  document.querySelector("main").inert = false;
-  get("export").hidden = false;
-  get("status").textContent = "";
-  await persist(workspace);
-  if (!saveError) get("status").textContent = `Copia importada: ${imported.boards.length} tablero(s) y ${tasks} tarea(s).`;
-  activeStage = "todo";
-  get("search").value = "";
-  render();
+  if (await replaceWorkspace(imported, `el archivo «${file.name}»`)) dataDialog.close();
 });
+
+get("drive-client").addEventListener("change", (event) => {
+  const value = event.target.value.trim();
+  if (value !== (syncState().driveClientId ?? "")) {
+    disconnectDrive();
+    updateSyncState({ driveClientId: value, driveFileId: "", driveLink: "" });
+  }
+  renderDataDialog();
+});
+get("drive-connect").addEventListener("click", async () => {
+  dataError("");
+  const clientId = get("drive-client").value.trim();
+  updateSyncState({ driveClientId: clientId });
+  const button = get("drive-connect");
+  button.disabled = true;
+  try {
+    await connectDrive(clientId);
+    const file = await findDriveFile(syncState().driveFileId);
+    updateSyncState({ driveFileId: file?.id ?? "", driveLink: file?.webViewLink ?? "" });
+    driveProblem = "";
+    if (syncState().driveAuto && dataReady() && file) scheduleAutosave();
+  } catch (error) {
+    dataError(error.message);
+  } finally {
+    button.disabled = false;
+  }
+  refreshStorageLabel();
+  renderDataDialog();
+});
+get("drive-save").addEventListener("click", async () => {
+  dataError("");
+  if (!dataReady()) return;
+  const button = get("drive-save");
+  button.disabled = true;
+  try {
+    const file = await saveToDrive(workspaceText(), syncState().driveFileId);
+    updateSyncState({ driveFileId: file.id, driveLink: file.webViewLink ?? "" });
+    driveProblem = "";
+    markBackup("lastDriveSave");
+  } catch (error) {
+    dataError(error.message);
+  } finally {
+    button.disabled = false;
+  }
+  refreshStorageLabel();
+  renderDataDialog();
+});
+get("drive-load").addEventListener("click", async () => {
+  dataError("");
+  try {
+    const text = await loadFromDrive(syncState().driveFileId);
+    let imported;
+    try {
+      imported = validateWorkspace(JSON.parse(text));
+    } catch (error) {
+      throw new Error(`El archivo de Drive no tiene datos válidos de Pulso. ${error instanceof SyntaxError ? "" : error.message}`);
+    }
+    if (await replaceWorkspace(imported, `«${driveFileName}» de Google Drive`)) dataDialog.close();
+  } catch (error) {
+    dataError(error.message);
+  }
+});
+get("drive-disconnect").addEventListener("click", () => {
+  disconnectDrive();
+  driveProblem = "";
+  refreshStorageLabel();
+  renderDataDialog();
+});
+get("drive-auto").addEventListener("change", (event) => {
+  updateSyncState({ driveAuto: event.target.checked });
+  if (event.target.checked) scheduleAutosave();
+  refreshStorageLabel();
+  renderDataDialog();
+});
+
+async function restoreFileLink() {
+  if (!canLinkFile || !syncState().fileLinked) return;
+  fileHandle = await storage.loadHandle?.().catch(() => null) ?? null;
+  if (fileHandle && syncState().fileAuto && !await filePermission(fileHandle).catch(() => false)) {
+    fileProblem = "Para seguir guardando en el archivo, abre «Guardar datos» y pulsa «Guardar en archivo .json» (el navegador pide confirmarlo al abrir Pulso).";
+  }
+  refreshStorageLabel();
+}
+
 channel?.addEventListener("message", (event) => {
   if (typeof event.data !== "string") return;
   const previousBoard = taskDialog.open && workspace.boards.find((board) => board.id === editingTask.boardId);
@@ -2155,8 +2420,7 @@ function renderRail(activeBoard) {
     item("configure", "⚙︎", "Configurar tablero", () => get("configure-board").click()),
     element("hr", "rail-sep"),
     item("reports", "▤", "Informes", () => get("open-reports").click()),
-    item("export", "↓", "Descargar copia", () => get("export").click()),
-    item("import", "↑", "Importar copia", () => get("import").click())
+    item("data", "⤓", "Guardar datos", openDataDialog)
   );
   rail.replaceChildren(expand, boards, actions);
   if (focused) rail.querySelector(`[data-rail="${CSS.escape(focused)}"]`)?.focus();
@@ -2264,8 +2528,8 @@ function fillSettingsForm() {
   form.soonDays.value = settingsDraft.alerts.soonDays ?? 2;
   form.showLife.checked = settingsDraft.alerts.showLife !== false;
   form.reminderDays.value = settingsDraft.backups.reminderDays ?? 7;
-  const last = settingsDraft.backups.lastExport;
-  get("settings-storage").textContent = `${get("local").textContent.replace(" · Copia pendiente", "")}. ${last ? "Última copia descargada: " + shortDay(last) + "." : "Aún no se ha descargado ninguna copia."}`;
+  const last = lastBackupDay();
+  get("settings-storage").textContent = `${get("local").textContent.replace(" · Copia pendiente", "")}. ${last ? "Última copia guardada: " + shortDay(last) + "." : "Aún no se ha guardado ninguna copia."}`;
   renderWeekend();
   renderHolidays();
   renderColorPreview();
@@ -2338,15 +2602,6 @@ get("holiday-name").addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;
   event.preventDefault();
   addHoliday();
-});
-get("settings-export").addEventListener("click", () => {
-  exportWorkspace();
-  settingsDraft.backups.lastExport = localDate(new Date());
-  get("settings-storage").textContent = "Copia descargada hoy.";
-});
-get("settings-import").addEventListener("click", () => {
-  settingsDialog.close();
-  get("import").click();
 });
 settingsForm.addEventListener("submit", (event) => {
   event.preventDefault();
