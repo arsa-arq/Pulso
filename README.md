@@ -48,11 +48,11 @@ Cada tablero puede guardar varios sprints con fechas y meta propias. En cada tar
 
 Los datos se guardan en el perfil del navegador, en IndexedDB. La primera vez que se abre esta versión, Pulso copia los datos que tenía en `localStorage`. Esa copia antigua se conserva como respaldo. Si el navegador no permite IndexedDB, Pulso sigue usando `localStorage`. La cabecera muestra el tamaño de los datos y avisa si el espacio del navegador supera el 80 %.
 
-**Descargar copia de los tableros** exporta un JSON con fecha (`pulso-tableros-AAAA-MM-DD.json`). **Importar copia** restaura un JSON exportado. Pulso valida el archivo, pide confirmación y antes descarga una copia de los datos actuales (`pulso-antes-de-importar-…`). La importación reemplaza todos los tableros. Las pestañas abiertas de Pulso se sincronizan entre sí. Para revisar el diseño móvil durante la etapa local, activa la vista de dispositivo en las herramientas de desarrollo del navegador.
+**Descargar copia** (al pie del menú lateral) exporta un JSON con fecha (`pulso-tableros-AAAA-MM-DD.json`). **Importar copia** restaura un JSON exportado. Pulso valida el archivo, pide confirmación y antes descarga una copia de los datos actuales (`pulso-antes-de-importar-…`). La importación reemplaza todos los tableros. Las pestañas abiertas de Pulso se sincronizan entre sí. Para revisar el diseño móvil durante la etapa local, activa la vista de dispositivo en las herramientas de desarrollo del navegador.
 
 ### Informes
 
-El botón **Informes**, abajo a la derecha, abre el informe gerencial con la ejecución de los proyectos (cada tablero es un proyecto), con fecha de corte de hoy:
+El botón **Informes**, al pie del menú lateral, abre el informe gerencial con la ejecución de los proyectos (cada tablero es un proyecto), con fecha de corte de hoy:
 
 - Indicadores generales: actividades, avance, en curso, vencidas y bloqueos.
 - **Estatus de las actividades** por proyecto: estado general (Al día, Requiere atención, Completado), avance, sin iniciar, en curso, terminadas, vencidas y bloqueos, más el conteo por cada estado del tablero. Cuenta las tareas principales.

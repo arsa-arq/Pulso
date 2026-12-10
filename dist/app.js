@@ -3092,6 +3092,7 @@ function renderReport() {
   body.append(element("p", "report-foot", "Generado por Pulso con los datos guardados en este navegador."));
 }
 get("open-reports").addEventListener("click", () => {
+  closeSidebarOnPhone();
   renderReport();
   reportDialog.showModal();
 });

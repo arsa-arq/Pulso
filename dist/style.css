@@ -571,3 +571,6 @@ dialog.report-dialog{width:min(100% - 1.5rem,68rem);padding:1rem 1.1rem}
   .report-table thead th{background:#eee!important}
   .report-meter,.report-meter span,.report-health,.report-kpi{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 }
+/* Pie del menú lateral: tableros, informes y copias */
+.sidebar-sep{border:0;border-top:1px solid var(--line);margin:.15rem 0;width:100%}
+.sidebar-actions{gap:.35rem}

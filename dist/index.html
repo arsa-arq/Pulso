@@ -38,6 +38,12 @@
     <div class="sidebar-actions">
       <button id="new-board" class="quiet" type="button"><span class="icon icon-board" aria-hidden="true"><span class="board-icon-plus">+</span></span>Nuevo tablero</button>
       <button id="configure-board" class="quiet" type="button"><span class="icon icon-settings" aria-hidden="true">⚙︎</span>Configurar tablero</button>
+      <hr class="sidebar-sep">
+      <button id="open-reports" class="quiet" type="button"><span class="icon" aria-hidden="true">▤</span>Informes</button>
+      <button id="export" class="quiet" type="button" title="Descarga una copia de todos los tableros (archivo JSON)"><span class="icon" aria-hidden="true">↓</span>Descargar copia</button>
+      <button id="import" class="quiet" type="button"><span class="icon" aria-hidden="true">↑</span>Importar copia</button>
+      <input id="import-file" type="file" accept="application/json,.json" hidden>
+      <button id="install" class="quiet" type="button" title="Instalar Pulso en este dispositivo" hidden><span class="icon" aria-hidden="true">⤓</span>Instalar Pulso</button>
     </div>
   </aside>
   <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
@@ -147,13 +153,6 @@
       <p id="dashboard-error" role="alert"></p>
     </details>
   </main>
-  <footer class="backup-tools">
-    <button id="export" class="quiet backup" type="button"><span class="icon" aria-hidden="true">↓</span>Descargar copia de los tableros</button>
-    <button id="import" class="quiet backup" type="button"><span class="icon" aria-hidden="true">↑</span>Importar copia</button>
-    <input id="import-file" type="file" accept="application/json,.json" hidden>
-    <button id="install" class="quiet backup" type="button" hidden><span class="icon" aria-hidden="true">⤓</span>Instalar Pulso en este dispositivo</button>
-    <button id="open-reports" class="primary reports-button" type="button"><span class="icon" aria-hidden="true">▤</span>Informes</button>
-  </footer>
   </div>
   </div>
   <dialog id="task-dialog" class="task-dialog" aria-labelledby="task-heading">
