@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
-  prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
+  prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -201,16 +201,24 @@ test("shiftDate y daysBetween operan por días calendario", () => {
   assert.equal(daysBetween("2026-03-28", "2026-03-30"), 2);
 });
 
-test("newBoard crea el sprint Semana 1 como predeterminado", () => {
+test("newBoard crea el sprint Semana 1 y las tareas nuevas van al sprint activo", () => {
   const board = newBoard("Obra", "2026-03-02");
-  assert.equal(board.sprints.length, 1);
   assert.deepEqual([board.sprints[0].name, board.sprints[0].start, board.sprints[0].end], ["Semana 1", "2026-03-02", "2026-03-08"]);
-  assert.equal(board.activeSprintId, board.sprints[0].id);
   assert.equal(defaultSprintFor(board), board.sprints[0].id);
   board.sprints.push({ id: "s2", name: "Semana 2" });
   board.activeSprintId = "s2";
-  assert.equal(defaultSprintFor(board), board.sprints[0].id, "las tareas nuevas siguen yendo a Semana 1");
-  assert.equal(defaultSprintFor({ sprints: [] }), "");
+  assert.equal(defaultSprintFor(board), "s2");
+  board.activeSprintId = "";
+  assert.equal(defaultSprintFor(board), "");
+});
+
+test("ensureFirstSprint añade Semana 1 solo a tableros sin sprints", () => {
+  const data = { boards: [{ id: "a", tasks: [] }, { id: "b", tasks: [], sprints: [{ id: "s", name: "Sprint inicial" }], activeSprintId: "s" }] };
+  assert.equal(ensureFirstSprint(data, "2026-03-02"), true);
+  assert.equal(data.boards[0].sprints[0].name, "Semana 1");
+  assert.equal(data.boards[0].activeSprintId, data.boards[0].sprints[0].id);
+  assert.equal(data.boards[1].sprints.length, 1);
+  assert.equal(ensureFirstSprint(data, "2026-03-02"), false);
 });
 
 test("dependencyOptions evita ciclos", () => {

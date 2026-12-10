@@ -103,11 +103,27 @@ function recordStage(task, stageId, stages, history) {
   task.stage = stageId;
 }
 
-function newBoard(name, today = localDate(new Date())) {
+function firstSprint(today = localDate(new Date())) {
   const end = new Date(today + "T00:00:00");
   end.setDate(end.getDate() + 6);
-  const sprint = { id: crypto.randomUUID(), name: "Semana 1", start: today, end: localDate(end), goal: "" };
-  return { id: crypto.randomUUID(), name, tasks: [], sprints: [sprint], activeSprintId: sprint.id, defaultSprintId: sprint.id };
+  return { id: crypto.randomUUID(), name: "Semana 1", start: today, end: localDate(end), goal: "" };
+}
+
+function newBoard(name, today = localDate(new Date())) {
+  const sprint = firstSprint(today);
+  return { id: crypto.randomUUID(), name, tasks: [], sprints: [sprint], activeSprintId: sprint.id };
+}
+
+function ensureFirstSprint(data, today = localDate(new Date())) {
+  let changed = false;
+  for (const board of data.boards) {
+    if (board.sprints?.length) continue;
+    const sprint = firstSprint(today);
+    board.sprints = [sprint];
+    board.activeSprintId = sprint.id;
+    changed = true;
+  }
+  return changed;
 }
 
 function initialWorkspace() {
@@ -117,7 +133,7 @@ function initialWorkspace() {
 
 function defaultSprintFor(board) {
   const sprints = board.sprints ?? [];
-  return (sprints.find((sprint) => sprint.id === board.defaultSprintId) ?? sprints.find((sprint) => sprint.id === board.activeSprintId))?.id ?? "";
+  return sprints.find((sprint) => sprint.id === board.activeSprintId)?.id ?? "";
 }
 
 function validateWorkspace(data) {
@@ -140,9 +156,10 @@ function validateWorkspace(data) {
 
 function prepareWorkspace(data, now = new Date().toISOString()) {
   const sprintsMigrated = prepareSprints(data);
+  const firstSprintAdded = ensureFirstSprint(data, localDate(new Date(now)));
   const tasksObserved = observeHistory(data, now);
   const scopeObserved = recordSprintWork(data, now);
-  return sprintsMigrated || tasksObserved || scopeObserved;
+  return sprintsMigrated || firstSprintAdded || tasksObserved || scopeObserved;
 }
 
 function normalize(value) {
