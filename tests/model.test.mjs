@@ -4,7 +4,7 @@ import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
   subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife,
-  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData
+  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -475,4 +475,32 @@ test("cfdInsights y roadmapData", () => {
   assert.equal(road.unplanned, 1);
   assert.equal(road.deliveries[0].percent, 50);
   assert.equal(road.current.percent, 63);
+});
+
+test("indicadores de cumplimiento para los informes", () => {
+  const stages = [{ id: "todo", name: "Por hacer" }, { id: "done", name: "Hechas", complete: true }];
+  const board = { name: "Obra", stages, start: "2026-01-01", end: "2026-12-31", sprints: [],
+    tasks: [
+      { id: "a", title: "A", stage: "done", due: "2026-03-10", owners: ["Ana"], owner: "Ana", history: [{ at: "2026-03-09T15:00:00", finished: true }] },
+      { id: "b", title: "B", stage: "done", due: "2026-03-05", owners: ["Ana", "Luis"], owner: "Ana", history: [{ at: "2026-03-08T15:00:00", finished: true }] },
+      { id: "c", title: "C", stage: "todo", due: "2026-03-01", owners: ["Luis"], owner: "Luis", history: [] },
+      { id: "d", title: "D", stage: "todo", due: "2026-03-12", blocked: "Proveedor", history: [] }
+    ] };
+  assert.equal(taskFinishedAt(board.tasks[0]), "2026-03-09");
+  assert.deepEqual(deadlineCompliance(board, board.tasks), { measured: 2, onTime: 1, percent: 50 });
+  assert.equal(scheduleIndex(40, { state: "active", percent: 50 }), 0.8);
+  assert.equal(scheduleLevel(0.8), "warn");
+  assert.equal(scheduleLevel(1.1), "ok");
+  const op = operationalReport([board], "2026-03-10");
+  assert.equal(op.late, 1);
+  assert.equal(op.blocked, 1);
+  assert.equal(op.compliance, 50);
+  const ana = op.owners.find((owner) => owner.name === "Ana");
+  assert.equal(ana.compliance, 50);
+  assert.equal(op.pending[0].state, "blocked");
+  const report = managementReport({ boards: [board] }, "2026-03-10");
+  assert.equal(report.projects[0].compliance.percent, 50);
+  const strategic = strategicReport([board], "2026-03-10", { weekend: [6, 0], holidays: [] });
+  assert.equal(strategic.weeks.length, 8);
+  assert.equal(strategic.weeks.at(-1).done, 2);
 });

@@ -559,7 +559,10 @@ export function managementReport(data, today) {
     const percent = total ? Math.round(counts.done / total * 100) : 0;
     const health = !total ? "empty" : counts.done === total ? "done" : blocks.length || overdue ? "attention" : "ontrack";
     const sprint = board.sprints?.find((item) => item.id === board.activeSprintId);
-    return { id: board.id, name: board.name, total, ...counts, overdue, blocks, percent, health, sprint: sprint?.name ?? "", life: boardLife(board, today),
+    const life = boardLife(board, today);
+    const index = scheduleIndex(percent, life);
+    return { id: board.id, name: board.name, total, ...counts, overdue, blocks, percent, health, sprint: sprint?.name ?? "", life,
+      scheduleIndex: index, scheduleLevel: scheduleLevel(index), compliance: deadlineCompliance(board, board.tasks),
       stages: stages.map((stage) => ({ name: stage.name, complete: Boolean(stage.complete), count: activities.filter((task) => task.stage === stage.id).length })) };
   });
   const sum = (key) => projects.reduce((total, project) => total + project[key], 0);
@@ -568,7 +571,10 @@ export function managementReport(data, today) {
     date: today,
     projects,
     totals: { projects: projects.length, total, done: sum("done"), progress: sum("progress"), pending: sum("pending"), overdue: sum("overdue"),
-      blocks: projects.reduce((count, project) => count + project.blocks.length, 0), percent: total ? Math.round(sum("done") / total * 100) : 0 }
+      blocks: projects.reduce((count, project) => count + project.blocks.length, 0), percent: total ? Math.round(sum("done") / total * 100) : 0,
+      measured: projects.reduce((count, project) => count + project.compliance.measured, 0),
+      onTime: projects.reduce((count, project) => count + project.compliance.onTime, 0),
+      atRisk: projects.filter((project) => project.scheduleLevel === "bad" || project.health === "attention").length }
   };
 }
 
@@ -937,4 +943,129 @@ export function roadmapData(board, today) {
     next: sprints.find((sprint) => sprint.state === "next") ?? null,
     overdue: sprints.filter((sprint) => sprint.state === "overdue")
   };
+}
+
+// ---- Informes: indicadores de cumplimiento ----
+export function taskFinishedAt(task) {
+  const entry = [...(task.history ?? [])].reverse().find((item) => item.finished);
+  return entry ? localDate(new Date(entry.at)) : "";
+}
+
+// Cumplimiento de plazos: de las tareas terminadas con vencimiento, cuántas se cerraron a tiempo.
+export function deadlineCompliance(board, tasks) {
+  const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+  let measured = 0;
+  let onTime = 0;
+  for (const task of tasks) {
+    if (!stages.get(task.stage)?.complete || !task.due) continue;
+    const finished = taskFinishedAt(task);
+    if (!finished) continue;
+    measured++;
+    if (finished <= task.due) onTime++;
+  }
+  return { measured, onTime, percent: measured ? Math.round(onTime / measured * 100) : null };
+}
+
+// Índice de cronograma: avance real ÷ avance esperado según la vida del proyecto (1 = en cronograma).
+export function scheduleIndex(percent, life) {
+  if (!life || life.state === "before" || !life.percent) return null;
+  return Math.round(percent / life.percent * 100) / 100;
+}
+
+export function scheduleLevel(index) {
+  if (index === null) return "none";
+  return index >= 0.95 ? "ok" : index >= 0.8 ? "warn" : "bad";
+}
+
+export function strategicReport(boards, today, calendar, now = Date.now()) {
+  const sprints = [];
+  const items = [];
+  for (const board of boards) {
+    for (const sprint of board.sprints ?? []) {
+      if (sprint.start > today) continue;
+      const info = sprintInsights(board, sprint, calendar, now);
+      if (!info.scope && !info.done) continue;
+      sprints.push({ board: board.name, name: sprint.name, start: sprint.start, end: sprint.end, closed: sprint.end < today,
+        committed: info.scope, done: info.done, percent: info.scope ? Math.round(info.done / info.scope * 100) : 0 });
+    }
+    const sprintName = new Map((board.sprints ?? []).map((sprint) => [sprint.id, sprint.name]));
+    for (const task of board.tasks.filter((item) => !item.parentId && taskKind(board, item))) {
+      const kind = taskKind(board, task);
+      const progress = kind === "epic" ? subtaskProgress(board, task.id) : checklistProgress(task);
+      const done = Boolean(boardStages(board).find((stage) => stage.id === task.stage)?.complete);
+      const total = progress.total || 1;
+      const count = progress.total ? progress.done : done ? 1 : 0;
+      items.push({ board: board.name, title: task.title, kind, sprint: sprintName.get(task.sprintId) ?? "", due: task.due || "",
+        percent: Math.round(count / total * 100), done, late: !done && task.due && task.due < today, detail: progress.total ? `${progress.done}/${progress.total}` : "" });
+    }
+  }
+  sprints.sort((a, b) => a.start.localeCompare(b.start));
+  const closed = sprints.filter((sprint) => sprint.closed && sprint.committed);
+  const reliability = closed.length ? Math.round(closed.reduce((sum, sprint) => sum + Math.min(100, sprint.percent), 0) / closed.length) : null;
+  const velocity = closed.length ? closed.reduce((sum, sprint) => sum + sprint.done, 0) / closed.length : null;
+  // Rendimiento semanal: tareas terminadas en cada una de las últimas 8 semanas.
+  const weeks = [];
+  for (let index = 7; index >= 0; index--) {
+    const end = shiftDate(today, -7 * index);
+    weeks.push({ start: shiftDate(end, -6), end, done: 0 });
+  }
+  for (const board of boards) {
+    for (const task of board.tasks) {
+      const finished = taskFinishedAt(task);
+      const week = finished && weeks.find((item) => finished >= item.start && finished <= item.end);
+      if (week && boardStages(board).find((stage) => stage.id === task.stage)?.complete) week.done++;
+    }
+  }
+  const recent = weeks.slice(4).reduce((sum, week) => sum + week.done, 0);
+  const before = weeks.slice(0, 4).reduce((sum, week) => sum + week.done, 0);
+  const epics = items.filter((item) => item.kind === "epic");
+  const deliveries = items.filter((item) => item.kind === "delivery");
+  return { sprints: sprints.slice(-8), reliability, velocity, weeks, recent, before, items, epics, deliveries,
+    epicsDone: epics.filter((item) => item.percent === 100).length, deliveriesDone: deliveries.filter((item) => item.percent === 100).length };
+}
+
+export function operationalReport(boards, today) {
+  const limit = shiftDate(today, 7);
+  const owners = new Map();
+  const pending = [];
+  let finishedWeek = 0;
+  let measured = 0;
+  let onTime = 0;
+  const weekAgo = shiftDate(today, -6);
+  for (const board of boards) {
+    const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+    for (const task of board.tasks) {
+      const done = Boolean(stages.get(task.stage)?.complete);
+      const names = taskOwners(task).length ? taskOwners(task) : ["Sin responsable"];
+      const finished = done ? taskFinishedAt(task) : "";
+      if (finished && finished >= weekAgo) finishedWeek++;
+      let state = "done";
+      if (!done) state = task.blocked ? "blocked" : task.due && task.due < today ? "late" : task.due && task.due <= limit ? "soon" : "ontime";
+      const timely = done && task.due && finished ? finished <= task.due : null;
+      if (timely !== null) {
+        measured++;
+        if (timely) onTime++;
+      }
+      for (const name of names) {
+        const key = normalize(name);
+        const owner = owners.get(key) ?? { name, ontime: 0, soon: 0, late: 0, blocked: 0, done: 0, measured: 0, onTime: 0 };
+        owner[state]++;
+        if (timely !== null) {
+          owner.measured++;
+          if (timely) owner.onTime++;
+        }
+        owners.set(key, owner);
+      }
+      if (!done) pending.push({ board: board.name, title: task.title, owners: taskOwners(task).join(", "), stage: stages.get(task.stage)?.name ?? "Sin estado",
+        due: task.due || "", state, blocked: task.blocked || "", delay: task.due && task.due < today ? daysBetween(task.due, today) : 0 });
+    }
+  }
+  const order = { blocked: 0, late: 1, soon: 2, ontime: 3 };
+  pending.sort((a, b) => order[a.state] - order[b.state] || (a.due || "9999").localeCompare(b.due || "9999"));
+  const list = [...owners.values()].map((owner) => ({ ...owner, open: owner.ontime + owner.soon + owner.late + owner.blocked,
+    compliance: owner.measured ? Math.round(owner.onTime / owner.measured * 100) : null }))
+    .sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
+  const count = (state) => pending.filter((item) => item.state === state).length;
+  return { owners: list, pending, late: count("late"), soon: count("soon"), blocked: count("blocked"), open: pending.length,
+    finishedWeek, compliance: measured ? Math.round(onTime / measured * 100) : null, measured };
 }

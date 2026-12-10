@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=8260b1790f">
-  <script src="app.js?v=6b1e4146fb" defer></script>
+  <link rel="stylesheet" href="style.css?v=d9b7c5df2d">
+  <script src="app.js?v=84cf154fff" defer></script>
 </head>
 <body>
   <header class="top">
@@ -292,6 +292,11 @@
       <header class="dialog-heading report-heading">
         <div><h2 id="report-heading">Informe gerencial</h2><p id="report-date" class="report-date"></p></div>
         <div class="report-tools">
+          <div class="report-kinds" role="group" aria-label="Tipo de informe">
+            <button type="button" data-report-kind="gerencial" aria-pressed="true">Gerencial</button>
+            <button type="button" data-report-kind="estrategico" aria-pressed="false">Estratégico</button>
+            <button type="button" data-report-kind="operativo" aria-pressed="false">Operativo</button>
+          </div>
           <label class="report-filter">Proyecto <select id="report-project"></select></label>
           <button id="print-report" type="button" class="quiet">Imprimir o guardar PDF</button>
           <button type="button" class="quiet close" aria-label="Cerrar">×</button>

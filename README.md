@@ -82,11 +82,11 @@ El botón **⚙** de la esquina superior derecha abre la configuración de la ap
 
 ### Informes
 
-El botón **Informes**, al pie del menú lateral, abre el informe gerencial con la ejecución de los proyectos (cada tablero es un proyecto), con fecha de corte de hoy:
+El botón **Informes**, al pie del menú lateral, abre tres informes (se cambia entre ellos con los botones de la cabecera), con fecha de corte de hoy. Cada uno empieza con una frase de estado (✓ / ▲ / ✕), indicadores con semáforo, gráficas con detalle al pasar el cursor y una ayuda «¿Cómo leer…?»:
 
-- Indicadores generales: actividades, avance, en curso, vencidas y bloqueos.
-- **Estatus de las actividades** por proyecto: estado general (Al día, Requiere atención, Completado), avance, sin iniciar, en curso, terminadas, vencidas y bloqueos, más el conteo por cada estado del tablero. Cuenta las tareas principales.
-- **Bloqueos**: cada actividad abierta con motivo de bloqueo (incluidas subtareas), con proyecto, responsable, estado y vencimiento.
+- **Gerencial** (proyectos): avance global, índice de cronograma (avance real ÷ avance esperado según la vida del tablero: ≥ 0,95 al día, 0,80–0,94 leve atraso, < 0,80 atrasado), cumplimiento de plazos (terminadas a tiempo ÷ terminadas con vencimiento), vencidas, bloqueos y proyectos en riesgo. Gráficas: avance real frente al esperado por proyecto y composición de las actividades. Tablas de estatus por proyecto y de bloqueos.
+- **Estratégico** (objetivos y capacidad): confiabilidad de los sprints (puntos terminados ÷ comprometidos en sprints cerrados), velocidad promedio, épicas y entregas completadas, rendimiento de las últimas 4 semanas frente a las 4 anteriores e hitos vencidos. Gráficas: compromiso frente a resultado por sprint y tareas terminadas por semana. Tablas de épicas/entregas y de sprints.
+- **Operativo** (equipo y tareas): abiertas, vencidas, que vencen en 7 días, bloqueadas, cumplimiento del equipo y terminadas en la semana. Gráfica de carga por responsable (a tiempo, vence pronto, vencida, bloqueada) con su cumplimiento personal, y lista de pendientes ordenada por urgencia.
 
 Puedes ver todos los proyectos o uno solo, y **Imprimir o guardar PDF** genera una versión limpia para compartir.
 

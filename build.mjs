@@ -1,7 +1,7 @@
 // Une los módulos de src/ en dist/app.js, un script clásico que funciona con cualquier servidor local.
 import { readFile, writeFile } from "node:fs/promises";
 
-const order = ["dom.js", "model.js", "storage.js", "charts.js", "icons.js", "sync.js", "app.js"];
+const order = ["dom.js", "model.js", "storage.js", "charts.js", "reports.js", "icons.js", "sync.js", "app.js"];
 const parts = [];
 for (const name of order) {
   const code = await readFile(new URL(`./src/${name}`, import.meta.url), "utf8");
