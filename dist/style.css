@@ -938,3 +938,15 @@ dialog.data-dialog{width:min(100% - 1.5rem,46rem)}
   .sidebar-resize:focus-visible{outline:none}
   body.resizing-sidebar{cursor:col-resize;user-select:none}
 }
+/* Resumen: «Carga por responsable» ocupa todo el ancho que queda junto a «Periodo» */
+@media (min-width:900px){.dash-overview{grid-template-columns:minmax(18rem,1fr) minmax(0,2fr)}}
+.owner-load{table-layout:auto}
+.dash-card .owner-load th:first-child{width:auto}
+.owner-load .load-cell{width:30%}
+@media (min-width:641px){
+  .dash-card .owner-load th:first-child{white-space:nowrap}
+  .owner-load th:not(:first-child):not(:last-child),.owner-load td:not(.load-cell){width:5.5rem;white-space:nowrap}
+  .owner-load .load-cell{width:55%;padding-left:.75rem}
+  .owner-load thead th:last-child{text-align:left;padding-left:.75rem}
+}
+.owner-load .load-bar{height:.8rem}
