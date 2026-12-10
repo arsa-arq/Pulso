@@ -172,7 +172,8 @@ function prepareWorkspace(data, now = new Date().toISOString()) {
   const weekOneAssigned = assignUnsprintedToWeekOne(data);
   const tasksObserved = observeHistory(data, now);
   const scopeObserved = recordSprintWork(data, now);
-  return sprintsMigrated || firstSprintAdded || weekOneAssigned || tasksObserved || scopeObserved;
+  const ownersShared = shareOwners(data);
+  return ownersShared || sprintsMigrated || firstSprintAdded || weekOneAssigned || tasksObserved || scopeObserved;
 }
 
 function normalize(value) {
@@ -506,6 +507,29 @@ function nestedOrder(board, tasks) {
     for (const child of tasks) if (child.parentId === task.id) result.push(child);
   }
   return result;
+}
+
+// Directorio único de responsables: lo comparten todos los tableros (también los nuevos).
+function shareOwners(data) {
+  const before = JSON.stringify([data.owners ?? null, data.boards.map((board) => board.owners ?? null)]);
+  const list = [];
+  const index = new Map();
+  for (const owner of [...(data.owners ?? []), ...data.boards.flatMap((board) => board.owners ?? [])]) {
+    const name = String(owner?.name ?? "").trim();
+    if (!name) continue;
+    const found = index.get(normalize(name));
+    if (found) {
+      if (!found.email && owner.email) found.email = String(owner.email).trim();
+      continue;
+    }
+    const entry = { id: String(owner.id || crypto.randomUUID()), name, email: String(owner.email ?? "").trim(),
+      color: owner.color || ownerColors[list.length % ownerColors.length] };
+    index.set(normalize(name), entry);
+    list.push(entry);
+  }
+  data.owners = list;
+  for (const board of data.boards) board.owners = structuredClone(list);
+  return JSON.stringify([data.owners, data.boards.map((board) => board.owners)]) !== before;
 }
 
 // ---- src/storage.js ----
@@ -1263,6 +1287,7 @@ function commit(update) {
     observeHistory(next, now);
     prepareSprints(next);
     update(next);
+    shareOwners(next);
     recordSprintWork(next, now);
   } catch {
     get("status").textContent = "No se guardó el cambio porque los datos cambiaron. Recarga la página e inténtalo de nuevo.";
@@ -2677,10 +2702,14 @@ boardForm.addEventListener("submit", (event) => {
       const oldNames = new Map((board.owners ?? []).map((owner) => [owner.id, normalize(owner.name)]));
       const renamedOwners = new Map(owners.filter((owner) => oldNames.has(owner.id))
         .map((owner) => [oldNames.get(owner.id), owner.name]));
-      for (const task of board.tasks) {
-        if (task.owner) task.owner = renamedOwners.get(normalize(task.owner)) ?? task.owner;
+      // El directorio es común: los cambios se aplican a todos los tableros.
+      next.owners = owners;
+      for (const item of next.boards) {
+        item.owners = structuredClone(owners);
+        for (const task of item.tasks) {
+          if (task.owner) task.owner = renamedOwners.get(normalize(task.owner)) ?? task.owner;
+        }
       }
-      board.owners = owners;
       board.font = boardForm.elements.font.value || "Consolas";
       next.appIcon = boardForm.elements.appIcon.value;
       board.stages = stages;

@@ -34,6 +34,8 @@ En el formulario de la tarea, **Depende de** permite elegir las tareas que deben
 
 En una tarea guardada, **Enviar estado por Gmail** abre Gmail en una pestaña nueva, con la cuenta que tengas iniciada en el navegador, y un mensaje ya escrito para el responsable: estado, vencimiento (y si está vencida), bloqueo, sprint, prioridad y demás datos guardados. Tú revisas y envías el correo. El responsable debe tener correo en **Configurar tablero › Responsables**.
 
+Los responsables forman un directorio común: el que crees desde una tarea o desde **Configurar tablero › Responsables** queda disponible en todos los tableros, también en los que crees después. Si cambias el nombre, el correo o el color de un responsable, o lo quitas, el cambio se aplica en todos los tableros. Al actualizar, Pulso unió los responsables que ya tenía cada tablero, sin duplicar los que tienen el mismo nombre.
+
 Abre **Configurar tablero** para renombrarlo y añadir, renombrar o eliminar estados. Cada tablero conserva al menos un estado. Si eliminas un estado con tareas, elige a cuál moverlas y guarda los cambios. Marca **Cuenta como tarea hecha** en los estados que deben sumar al indicador de progreso.
 
 El **Dashboard** muestra arriba cinco indicadores del tablero o del sprint seleccionado: tareas, porcentaje terminado, vencidas, bloqueadas y puntos completados. Debajo se elige la vista:

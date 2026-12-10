@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
-  subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask
+  subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -294,4 +294,22 @@ test("lista de chequeo: limpia elementos vacíos y calcula el avance", () => {
   assert.ok(items[1].id);
   assert.deepEqual(checklistProgress({ checklist: items }), { done: 1, total: 2 });
   assert.deepEqual(checklistProgress({}), { done: 0, total: 0 });
+});
+
+test("responsables: un directorio común para todos los tableros, sin duplicados", () => {
+  const data = { version: 1, boards: [
+    { id: "1", name: "A", tasks: [], owners: [{ id: "o1", name: "Ana Pérez", email: "", color: "#111111" }] },
+    { id: "2", name: "B", tasks: [], owners: [{ id: "o2", name: "ana perez", email: "ana@example.com", color: "#222222" }, { id: "o3", name: "Luis", email: "l@example.com" }] },
+    { id: "3", name: "C", tasks: [] }
+  ] };
+  assert.equal(shareOwners(data), true);
+  assert.deepEqual(data.owners.map((owner) => owner.name), ["Ana Pérez", "Luis"]);
+  assert.equal(data.owners[0].email, "ana@example.com");
+  assert.ok(data.owners[1].color);
+  for (const board of data.boards) assert.deepEqual(board.owners, data.owners);
+  assert.notEqual(data.boards[0].owners, data.boards[1].owners);
+  assert.equal(shareOwners(data), false);
+  data.boards.push({ id: "4", name: "Nuevo", tasks: [] });
+  shareOwners(data);
+  assert.equal(data.boards[3].owners.length, 2);
 });

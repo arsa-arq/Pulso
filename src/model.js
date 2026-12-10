@@ -149,7 +149,8 @@ export function prepareWorkspace(data, now = new Date().toISOString()) {
   const weekOneAssigned = assignUnsprintedToWeekOne(data);
   const tasksObserved = observeHistory(data, now);
   const scopeObserved = recordSprintWork(data, now);
-  return sprintsMigrated || firstSprintAdded || weekOneAssigned || tasksObserved || scopeObserved;
+  const ownersShared = shareOwners(data);
+  return ownersShared || sprintsMigrated || firstSprintAdded || weekOneAssigned || tasksObserved || scopeObserved;
 }
 
 export function normalize(value) {
@@ -483,4 +484,27 @@ export function nestedOrder(board, tasks) {
     for (const child of tasks) if (child.parentId === task.id) result.push(child);
   }
   return result;
+}
+
+// Directorio único de responsables: lo comparten todos los tableros (también los nuevos).
+export function shareOwners(data) {
+  const before = JSON.stringify([data.owners ?? null, data.boards.map((board) => board.owners ?? null)]);
+  const list = [];
+  const index = new Map();
+  for (const owner of [...(data.owners ?? []), ...data.boards.flatMap((board) => board.owners ?? [])]) {
+    const name = String(owner?.name ?? "").trim();
+    if (!name) continue;
+    const found = index.get(normalize(name));
+    if (found) {
+      if (!found.email && owner.email) found.email = String(owner.email).trim();
+      continue;
+    }
+    const entry = { id: String(owner.id || crypto.randomUUID()), name, email: String(owner.email ?? "").trim(),
+      color: owner.color || ownerColors[list.length % ownerColors.length] };
+    index.set(normalize(name), entry);
+    list.push(entry);
+  }
+  data.owners = list;
+  for (const board of data.boards) board.owners = structuredClone(list);
+  return JSON.stringify([data.owners, data.boards.map((board) => board.owners)]) !== before;
 }

@@ -4,7 +4,7 @@ import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
   stageDelays, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nextSprint, nameTaken, dependencyOptions, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
-  checklistProgress, cleanChecklist, isTopLevel, parentTask, subtaskProgress, subtasksOf
+  checklistProgress, cleanChecklist, shareOwners, isTopLevel, parentTask, subtaskProgress, subtasksOf
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { renderGantt, renderRoadmap, renderSprintChart } from "./charts.js";
@@ -122,6 +122,7 @@ function commit(update) {
     observeHistory(next, now);
     prepareSprints(next);
     update(next);
+    shareOwners(next);
     recordSprintWork(next, now);
   } catch {
     get("status").textContent = "No se guardó el cambio porque los datos cambiaron. Recarga la página e inténtalo de nuevo.";
@@ -1536,10 +1537,14 @@ boardForm.addEventListener("submit", (event) => {
       const oldNames = new Map((board.owners ?? []).map((owner) => [owner.id, normalize(owner.name)]));
       const renamedOwners = new Map(owners.filter((owner) => oldNames.has(owner.id))
         .map((owner) => [oldNames.get(owner.id), owner.name]));
-      for (const task of board.tasks) {
-        if (task.owner) task.owner = renamedOwners.get(normalize(task.owner)) ?? task.owner;
+      // El directorio es común: los cambios se aplican a todos los tableros.
+      next.owners = owners;
+      for (const item of next.boards) {
+        item.owners = structuredClone(owners);
+        for (const task of item.tasks) {
+          if (task.owner) task.owner = renamedOwners.get(normalize(task.owner)) ?? task.owner;
+        }
       }
-      board.owners = owners;
       board.font = boardForm.elements.font.value || "Consolas";
       next.appIcon = boardForm.elements.appIcon.value;
       board.stages = stages;
