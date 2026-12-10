@@ -1,0 +1,25 @@
+# Comprueba cada cambio: genera dist/app.js y ejecuta las pruebas.
+# GitHub Pages publica la rama main tal cual: la raíz redirige a dist/, donde está la aplicación.
+name: Comprobar Pulso
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node build.mjs
+      - name: dist/app.js debe estar actualizado
+        run: git diff --exit-code dist/app.js
+      - run: npm test

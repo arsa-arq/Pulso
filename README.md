@@ -78,11 +78,9 @@ Puedes ver todos los proyectos o uno solo, y **Imprimir o guardar PDF** genera u
 
 ## Publicación web
 
-Pulso se publica como página web con GitHub Pages en **https://arsa-arq.github.io/Pulso/**. Cada cambio que llega a la rama `main` pasa por el flujo `.github/workflows/publicar.yml`: genera `dist/`, ejecuta las pruebas y copia `dist/` a la rama `gh-pages`, que es la que sirve GitHub Pages.
+Pulso está publicado con GitHub Pages en **https://arsa-arq.github.io/Pulso/**, que abre la aplicación en `dist/`. GitHub Pages publica la rama `main` tal cual, así que cada cambio que llega a `main` queda en la web en uno o dos minutos. El flujo `.github/workflows/comprobar.yml` genera `dist/app.js` y ejecuta las pruebas en cada cambio.
 
-Para activarlo una sola vez: en GitHub, **Settings › Pages › Build and deployment**, elige *Deploy from a branch*, rama `gh-pages`, carpeta `/ (root)` y guarda.
-
-Los datos siguen guardándose en el navegador de cada persona (no hay servidor ni base de datos compartida). La versión web y la local (127.0.0.1:4317) tienen datos separados: para pasar tus tableros, usa **Descargar copia** en una e **Importar copia** en la otra. La copia local sigue funcionando igual con «Abrir Pulso en Chrome.bat».
+Los datos siguen guardándose en el navegador de cada persona (no hay servidor ni base de datos compartida): cada quien ve solo sus propios tableros. La versión web y la local (127.0.0.1:4317) tienen datos separados; para pasar tus tableros, usa **Descargar copia** en una e **Importar copia** en la otra. La versión local sigue funcionando igual con «Abrir Pulso en Chrome.bat».
 
 ## Estructura y pruebas
 
