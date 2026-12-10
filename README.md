@@ -76,13 +76,14 @@ El menú lateral desplegado usa por defecto un fondo verde claro (se cambia en l
 
 ### Configuración general
 
-El botón **⚙** de la esquina superior derecha abre la configuración de la aplicación, en cinco secciones:
+El botón **⚙** de la esquina superior derecha abre la configuración de la aplicación, en seis secciones:
 
 1. **General**: nombre de la organización (aparece en los informes) e icono de Pulso, elegido de una galería de iconos minimalistas de [Lucide](https://lucide.dev) (licencia ISC) en blanco sobre uno de ocho fondos oscuros.
-2. **Apariencia**: color del menú lateral desplegado y de la barra de iconos cuando está oculto (el texto se ajusta solo para que se lea bien), tipo de letra de la aplicación (puede cargar las fuentes del sistema) y tamaño del texto (compacto o normal).
-3. **Calendario y festivos**: calendario de Colombia, México, España o personalizado; día de inicio de la semana; días no laborables; y lista de festivos por año. **Cargar festivos oficiales** trae los del país y año elegidos (Colombia según la Ley 51 de 1983 e incluye, desde 2027, el 9 de julio de la Ley 2578 de 2026; México según el artículo 74 de la Ley Federal del Trabajo; España, solo los nacionales). Se pueden editar, quitar o añadir festivos propios. Los festivos y días no laborables se sombrean en el Gantt y la vida remanente de cada tarea indica también los días hábiles.
-4. **Alertas y tarjetas**: con cuántos días de anticipación se marca una tarea como «Pronto» y si las tarjetas muestran la vida remanente (⏳).
-5. **Datos y copias de seguridad**: espacio usado, fecha de la última copia, recordatorio de copia (la cabecera muestra «Copia pendiente» cuando toca) y acceso a **Guardar datos**.
+2. **Sprints**: elige el tablero y verás sus sprints (activo, en curso, próximo o cerrado) con su avance; **Editar** cambia nombre, fechas y meta, y **Activar** lo deja como sprint activo. Al crear un sprint, Pulso propone como inicio la fecha final del sprint activo, la misma duración y el siguiente número, y ofrece **pasar al nuevo sprint las tareas no terminadas** del sprint activo y dejarlo activo.
+3. **Apariencia**: color del menú lateral desplegado y de la barra de iconos cuando está oculto (el texto se ajusta solo para que se lea bien), tipo de letra de la aplicación (puede cargar las fuentes del sistema) y tamaño del texto (compacto o normal).
+4. **Calendario y festivos**: calendario de Colombia, México, España o personalizado; día de inicio de la semana; días no laborables; y lista de festivos por año. **Cargar festivos oficiales** trae los del país y año elegidos (Colombia según la Ley 51 de 1983 e incluye, desde 2027, el 9 de julio de la Ley 2578 de 2026; México según el artículo 74 de la Ley Federal del Trabajo; España, solo los nacionales). Se pueden editar, quitar o añadir festivos propios. Los festivos y días no laborables se sombrean en el Gantt y la vida remanente de cada tarea indica también los días hábiles.
+5. **Alertas y tarjetas**: con cuántos días de anticipación se marca una tarea como «Pronto» y si las tarjetas muestran la vida remanente (⏳).
+6. **Datos y copias de seguridad**: espacio usado, fecha de la última copia, recordatorio de copia (la cabecera muestra «Copia pendiente» cuando toca) y acceso a **Guardar datos**.
 
 ### Informes
 

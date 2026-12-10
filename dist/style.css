@@ -950,3 +950,24 @@ dialog.data-dialog{width:min(100% - 1.5rem,46rem)}
   .owner-load thead th:last-child{text-align:left;padding-left:.75rem}
 }
 .owner-load .load-bar{height:.8rem}
+/* Configuración › Sprints */
+.sprint-admin-list{list-style:none;margin:.4rem 0;padding:0;display:grid;gap:.3rem}
+.sprint-admin-item{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;justify-content:space-between;padding:.35rem .5rem;border:1px solid var(--line);border-radius:8px}
+.sprint-admin-item.editing{background:#f5f3ff;border-color:#c9bff5}
+.sprint-admin-info{display:flex;flex-wrap:wrap;align-items:center;gap:.15rem .5rem;min-width:0;flex:1 1 14rem}
+.sprint-admin-info small{flex-basis:100%;color:var(--muted)}
+.sprint-admin-empty{color:var(--muted);padding:.3rem 0}
+.sprint-admin-row-actions{display:flex;gap:.3rem}
+.sprint-admin-row-actions button{min-height:28px;padding:.15rem .55rem}
+.sprint-state{display:inline-block;padding:.05rem .45rem;border-radius:999px;font-size:.75rem;font-weight:700;background:#eef0f5;color:#535d73}
+.sprint-state.active{background:#dff3ec;color:#08664f}
+.sprint-state.next{background:#f0edff;color:#3d2c9a}
+.sprint-admin-form{border:1px solid var(--line);border-radius:8px;padding:.5rem .7rem;display:grid;gap:.45rem}
+.sprint-admin-form legend{font-weight:700;padding:0 .3rem}
+.sprint-admin-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.45rem}
+.sprint-admin-actions{display:flex;gap:.4rem;flex-wrap:wrap}
+#sprint-admin-form [hidden]{display:none!important}
+.sprint-admin-form{min-width:0}
+.sprint-admin-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
+.sprint-admin-fields input{min-width:0;width:100%}
+.settings-dialog [data-settings=sprints]{min-width:0}

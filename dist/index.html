@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=2623fcf2aa">
-  <script src="app.js?v=f29a837105" defer></script>
+  <link rel="stylesheet" href="style.css?v=1275c6f408">
+  <script src="app.js?v=c62bfc9cda" defer></script>
 </head>
 <body>
   <header class="top">
@@ -323,8 +323,29 @@
           <small class="field-hint">Iconos minimalistas de <a href="https://lucide.dev" target="_blank" rel="noopener noreferrer">Lucide</a> (licencia ISC), en blanco sobre fondo oscuro.</small>
         </fieldset>
       </details>
+      <details class="board-settings" data-settings="sprints">
+        <summary>2. Sprints</summary>
+        <label>Tablero<select id="sprint-admin-board"></select></label>
+        <ul id="sprint-admin-list" class="sprint-admin-list" aria-label="Sprints del tablero"></ul>
+        <fieldset id="sprint-admin-form" class="sprint-admin-form">
+          <legend id="sprint-admin-title">Nuevo sprint</legend>
+          <div class="fields sprint-admin-fields">
+            <label>Nombre<input id="sprint-admin-name" maxlength="60"></label>
+            <label>Inicio<input id="sprint-admin-start" type="date"></label>
+            <label>Fin<input id="sprint-admin-end" type="date"></label>
+            <label>Meta de tareas<input id="sprint-admin-goal" type="number" min="1" max="999999" step="1" placeholder="Opcional"></label>
+          </div>
+          <label class="quick-check" id="sprint-admin-move-row"><input type="checkbox" id="sprint-admin-move" checked> <span id="sprint-admin-move-text"></span></label>
+          <label class="quick-check" id="sprint-admin-activate-row"><input type="checkbox" id="sprint-admin-activate" checked> Dejarlo como sprint activo del tablero</label>
+          <div class="sprint-admin-actions">
+            <button type="button" id="sprint-admin-save" class="accent-button">＋ Crear sprint</button>
+            <button type="button" id="sprint-admin-cancel" class="quiet" hidden>Cancelar edición</button>
+          </div>
+          <p id="sprint-admin-status" class="field-hint" role="status"></p>
+        </fieldset>
+      </details>
       <details class="board-settings" data-settings="appearance">
-        <summary>2. Apariencia</summary>
+        <summary>3. Apariencia</summary>
         <div class="fields">
           <label>Menú lateral desplegado<input type="color" name="sidebarColor"></label>
           <label>Menú lateral oculto (barra de iconos)<input type="color" name="railColor"></label>
@@ -339,7 +360,7 @@
         <button type="button" id="reset-appearance" class="quiet">Restablecer apariencia</button>
       </details>
       <details class="board-settings" data-settings="calendar">
-        <summary>3. Calendario y festivos</summary>
+        <summary>4. Calendario y festivos</summary>
         <div class="fields">
           <label>Calendario<select name="country"></select></label>
           <label>La semana empieza el<select name="weekStart"><option value="1">Lunes</option><option value="0">Domingo</option></select></label>
@@ -359,12 +380,12 @@
         <small class="field-hint">Los días festivos y no laborables se marcan en el Gantt y se descuentan en los días hábiles de cada tarea.</small>
       </details>
       <details class="board-settings" data-settings="alerts">
-        <summary>4. Alertas y tarjetas</summary>
+        <summary>5. Alertas y tarjetas</summary>
         <label>Marcar «Pronto» cuando falten (días)<input type="number" name="soonDays" min="0" max="30" step="1"></label>
         <label class="quick-check"><input type="checkbox" name="showLife"> Mostrar la vida remanente (⏳) en las tarjetas</label>
       </details>
       <details class="board-settings" data-settings="data">
-        <summary>5. Datos y copias de seguridad</summary>
+        <summary>6. Datos y copias de seguridad</summary>
         <p id="settings-storage" class="field-hint"></p>
         <label>Recordar guardar una copia cada (días, 0 = nunca)<input type="number" name="reminderDays" min="0" max="365" step="1"></label>
         <div class="settings-data-actions">

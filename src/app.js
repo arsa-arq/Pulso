@@ -4,7 +4,7 @@ import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, shiftDate, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
   stageDelays, taskKind, kindLabels, storyPoints, moveTaskToBoard, taskOwners, setTaskOwners, ownerNames, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nextSprint, nameTaken, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
-  checklistProgress, cleanChecklist, shareOwners, managementReport, strategicReport, operationalReport, moveBoard, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf
+  checklistProgress, cleanChecklist, shareOwners, managementReport, strategicReport, operationalReport, moveBoard, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { iconGallery, iconBackgrounds, iconSvg, legacyIcons } from "./icons.js";
@@ -2522,6 +2522,9 @@ function openSettings() {
   get("settings-error").textContent = "";
   for (const section of settingsForm.querySelectorAll("details")) section.open = section.dataset.settings === "general";
   fillSettingsForm();
+  sprintAdminBoard = workspace.activeId;
+  sprintAdminEditing = "";
+  renderSprintAdmin(true);
   settingsDialog.showModal();
 }
 
@@ -2727,4 +2730,131 @@ sidebarHandle.addEventListener("keydown", (event) => {
   else if (event.key === "Enter" || event.key === "Escape") setSidebarWidth(null);
   else return;
   event.preventDefault();
+});
+
+
+// ---- Configuración general › Sprints: crear y editar los sprints de cada tablero ----
+let sprintAdminBoard = "";
+let sprintAdminEditing = "";
+const sprintField = (name) => get("sprint-admin-" + name);
+function sprintAdminTarget() {
+  return workspace.boards.find((board) => board.id === sprintAdminBoard) ?? currentBoard();
+}
+const sprintDay = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short" });
+function sprintRange(sprint) {
+  const day = (value) => sprintDay.format(new Date(value + "T00:00:00"));
+  return `${day(sprint.start)} – ${day(sprint.end)} ${sprint.end.slice(0, 4)}`;
+}
+function fillSprintFields(values) {
+  sprintField("name").value = values.name ?? "";
+  sprintField("start").value = values.start ?? "";
+  sprintField("end").value = values.end ?? "";
+  sprintField("goal").value = values.goal ?? "";
+}
+function renderSprintAdmin(resetFields = false) {
+  const board = sprintAdminTarget();
+  sprintAdminBoard = board.id;
+  const picker = sprintField("board");
+  picker.replaceChildren(...workspace.boards.map((item) => new Option(item.name, item.id)));
+  picker.value = board.id;
+  const today = localDate(new Date());
+  const stages = boardStages(board);
+  const active = activeSprint(board);
+  const sprints = [...(board.sprints ?? [])].sort((a, b) => b.start.localeCompare(a.start));
+  const rows = sprints.map((sprint) => {
+    const row = element("li", "sprint-admin-item" + (sprint.id === sprintAdminEditing ? " editing" : ""));
+    const tasks = board.tasks.filter((task) => task.sprintId === sprint.id);
+    const done = tasks.filter((task) => stages.find((stage) => stage.id === task.stage)?.complete).length;
+    const state = sprint.id === board.activeSprintId ? ["active", "● Activo"] : sprint.end < today ? ["closed", "Cerrado"] : sprint.start > today ? ["next", "Próximo"] : ["open", "En curso"];
+    const actions = element("div", "sprint-admin-row-actions");
+    actions.append(button("quiet", "Editar", () => {
+      sprintAdminEditing = sprint.id;
+      fillSprintFields(sprint);
+      renderSprintAdmin();
+      sprintField("name").focus();
+    }));
+    if (sprint.id !== board.activeSprintId) {
+      const activate = button("quiet", "Activar", () => {
+        if (commit((next) => { next.boards.find((item) => item.id === board.id).activeSprintId = sprint.id; })) {
+          sprintField("status").textContent = `«${sprint.name}» es ahora el sprint activo de ${board.name}.`;
+          render();
+          renderSprintAdmin();
+        }
+      });
+      activate.setAttribute("aria-label", `Activar ${sprint.name}`);
+      actions.append(activate);
+    }
+    actions.firstChild.setAttribute("aria-label", `Editar ${sprint.name}`);
+    const info = element("div", "sprint-admin-info");
+    const title = element("strong", "", sprint.name);
+    info.append(title, element("span", "sprint-state " + state[0], state[1]),
+      element("small", "", `${sprintRange(sprint)} · ${done}/${tasks.length} tareas terminadas`));
+    row.append(info, actions);
+    return row;
+  });
+  if (!rows.length) {
+    rows.push(element("li", "sprint-admin-empty", "Este tablero aún no tiene sprints."));
+  }
+  sprintField("list").replaceChildren(...rows);
+  const editing = sprints.find((sprint) => sprint.id === sprintAdminEditing);
+  if (!editing) sprintAdminEditing = "";
+  if (resetFields || (!editing && !sprintField("name").value)) fillSprintFields(sprintDraft(board, today));
+  sprintField("title").textContent = editing ? `Editar «${editing.name}»` : "Nuevo sprint";
+  sprintField("save").textContent = editing ? "✓ Guardar cambios" : "＋ Crear sprint";
+  sprintField("cancel").hidden = !editing;
+  const open = active ? unfinishedInSprint(board, active.id).length : 0;
+  sprintField("move-row").hidden = Boolean(editing) || !active || !open;
+  sprintField("move-text").textContent = active ? `Pasar al nuevo sprint ${open === 1 ? "la tarea no terminada" : `las ${open} tareas no terminadas`} de «${active.name}»` : "";
+  sprintField("activate-row").hidden = Boolean(editing);
+}
+function saveSprintAdmin() {
+  const board = sprintAdminTarget();
+  const fields = { name: sprintField("name").value.trim(), start: sprintField("start").value, end: sprintField("end").value, goal: sprintField("goal").value };
+  const problem = sprintProblem(board, fields, sprintAdminEditing);
+  const status = sprintField("status");
+  if (problem) {
+    status.textContent = problem;
+    return;
+  }
+  let message = "";
+  const editingId = sprintAdminEditing;
+  const moveOpen = sprintField("move").checked && !sprintField("move-row").hidden;
+  const activate = sprintField("activate").checked;
+  const ok = commit((next) => {
+    const stored = next.boards.find((item) => item.id === board.id);
+    if (editingId) {
+      const sprint = stored.sprints.find((item) => item.id === editingId);
+      Object.assign(sprint, fields);
+      message = `Se guardaron los cambios de «${fields.name}».`;
+    } else {
+      const { moved } = createSprint(stored, fields, { moveOpen, activate });
+      message = `Se creó «${fields.name}» (${sprintRange(fields)})${activate ? " como sprint activo" : ""}.` + (moved ? ` ${moved === 1 ? "Se pasó 1 tarea no terminada" : `Se pasaron ${moved} tareas no terminadas`} al nuevo sprint.` : "");
+    }
+  });
+  if (!ok) {
+    status.textContent = get("status").textContent;
+    return;
+  }
+  sprintAdminEditing = "";
+  render();
+  renderSprintAdmin(true);
+  status.textContent = message;
+}
+sprintField("board").addEventListener("change", (event) => {
+  sprintAdminBoard = event.target.value;
+  sprintAdminEditing = "";
+  sprintField("status").textContent = "";
+  renderSprintAdmin(true);
+});
+sprintField("save").addEventListener("click", saveSprintAdmin);
+sprintField("cancel").addEventListener("click", () => {
+  sprintAdminEditing = "";
+  sprintField("status").textContent = "";
+  renderSprintAdmin(true);
+});
+// Enter dentro de la sección de sprints guarda el sprint, no toda la configuración.
+sprintField("form").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.target.tagName !== "INPUT" || event.target.type === "checkbox") return;
+  event.preventDefault();
+  saveSprintAdmin();
 });

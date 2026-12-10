@@ -1139,3 +1139,50 @@ export function moveBoard(data, boardId, delta) {
   data.boards.splice(to, 0, board);
   return true;
 }
+
+// ---- Administración de sprints (Configuración general) ----
+export function activeSprint(board) {
+  const sprints = board.sprints ?? [];
+  return sprints.find((sprint) => sprint.id === board.activeSprintId) ?? null;
+}
+
+// Tareas no terminadas de un sprint (incluye subtareas).
+export function unfinishedInSprint(board, sprintId) {
+  if (!sprintId) return [];
+  const stages = boardStages(board);
+  return board.tasks.filter((task) => task.sprintId === sprintId && !stages.find((stage) => stage.id === task.stage)?.complete);
+}
+
+// Propuesta de nuevo sprint: empieza en la fecha final del sprint activo y dura lo mismo que él.
+export function sprintDraft(board, today = localDate(new Date())) {
+  const active = activeSprint(board);
+  const start = active?.end || today;
+  const length = active?.start && active?.end && active.end >= active.start ? daysBetween(active.start, active.end) : 6;
+  // Nombre: siguiente número después del más alto usado (Sprint 0, 1, 2 → Sprint 3).
+  const sprints = board.sprints ?? [];
+  const numbered = sprints.map((sprint) => /^(.*?)(\d+)\s*$/.exec(sprint.name)).filter(Boolean);
+  const base = numbered.length ? numbered.reduce((best, match) => Number(match[2]) > Number(best[2]) ? match : best) : null;
+  let name = base ? `${base[1]}${Number(base[2]) + 1}` : nextSprint(board, today).name;
+  while (nameTaken(sprints.map((sprint) => sprint.name), name)) name += " (nuevo)";
+  return { name, start, end: shiftDate(start, Math.max(0, length)), goal: "" };
+}
+
+// Crea el sprint en el tablero; opcionalmente pasa a él las tareas no terminadas del sprint activo y lo activa.
+export function createSprint(board, fields, { moveOpen = false, activate = true } = {}) {
+  const previous = activeSprint(board);
+  const sprint = { id: crypto.randomUUID(), name: fields.name.trim(), start: fields.start, end: fields.end, goal: fields.goal ?? "" };
+  board.sprints = [...(board.sprints ?? []), sprint];
+  const moved = moveOpen && previous ? unfinishedInSprint(board, previous.id) : [];
+  for (const task of moved) task.sprintId = sprint.id;
+  if (activate) board.activeSprintId = sprint.id;
+  return { sprint, moved: moved.length };
+}
+
+export function sprintProblem(board, fields, editingId = "") {
+  if (!fields.name?.trim()) return "Escribe un nombre para el sprint.";
+  if (!fields.start || !fields.end) return "Indica las fechas de inicio y fin.";
+  if (fields.start > fields.end) return "La fecha final debe ser igual o posterior a la inicial.";
+  const others = (board.sprints ?? []).filter((sprint) => sprint.id !== editingId).map((sprint) => sprint.name);
+  if (nameTaken(others, fields.name)) return "Ya hay un sprint con ese nombre en este tablero.";
+  return "";
+}

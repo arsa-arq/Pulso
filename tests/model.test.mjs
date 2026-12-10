@@ -4,7 +4,7 @@ import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
   subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife,
-  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport, workTasks, taskExpected, taskEarned, taskExecution, moveBoard
+  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport, workTasks, taskExpected, taskEarned, taskExecution, moveBoard, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -533,4 +533,20 @@ test("mover tableros arriba y abajo en el menú", () => {
   assert.equal(moveBoard(data, "b", 1), false);
   assert.equal(moveBoard(data, "a", 1), true);
   assert.deepEqual(data.boards.map((board) => board.id), ["c", "a", "b"]);
+});
+
+test("crear sprint desde la configuración: inicia al final del activo y pasa lo pendiente", () => {
+  const board = { stages: [{ id: "todo", name: "Por hacer" }, { id: "done", name: "Hecho", complete: true }],
+    sprints: [{ id: "s1", name: "Sprint 1", start: "2026-12-01", end: "2026-12-14" }], activeSprintId: "s1",
+    tasks: [{ id: "a", title: "A", stage: "todo", sprintId: "s1" }, { id: "b", title: "B", stage: "done", sprintId: "s1" }, { id: "c", title: "C", stage: "todo", sprintId: "" }] };
+  const draft = sprintDraft(board, "2026-12-10");
+  assert.deepEqual([draft.name, draft.start, draft.end], ["Sprint 2", "2026-12-14", "2026-12-27"]);
+  assert.equal(unfinishedInSprint(board, "s1").length, 1);
+  assert.equal(sprintProblem(board, { ...draft, name: "sprint 1" }), "Ya hay un sprint con ese nombre en este tablero.");
+  assert.equal(sprintProblem(board, draft), "");
+  const { sprint, moved } = createSprint(board, draft, { moveOpen: true });
+  assert.equal(moved, 1);
+  assert.equal(board.tasks[0].sprintId, sprint.id);
+  assert.equal(board.tasks[1].sprintId, "s1");
+  assert.equal(activeSprint(board).id, sprint.id);
 });
