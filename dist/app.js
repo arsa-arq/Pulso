@@ -1662,7 +1662,7 @@ function iconSvg(id, background = "#181b2c") {
 }
 
 // ---- src/sync.js ----
-// Guardar datos: archivo .json vinculado en el equipo y archivo en Google Drive.
+// Guardar datos: archivo .json vinculado en el equipo (también en la carpeta de Google Drive para escritorio).
 // La configuración de guardado vive en localStorage (por navegador), no dentro de los datos.
 
 const syncKey = "pulso.sync";
@@ -1707,128 +1707,6 @@ async function filePermission(handle, ask = false) {
   if (await handle.queryPermission?.(options) === "granted") return true;
   if (!ask || !handle.requestPermission) return false;
   return (await handle.requestPermission(options)) === "granted";
-}
-
-// ---- Google Drive ----
-
-const driveFileName = "Pulso - datos.json";
-const driveScope = "https://www.googleapis.com/auth/drive.file";
-const fileFields = "id,name,modifiedTime,webViewLink";
-let gisLoading = null;
-let driveToken = null;
-
-function loadGoogleScript() {
-  if (window.google?.accounts?.oauth2) return Promise.resolve();
-  gisLoading ??= new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => {
-      gisLoading = null;
-      script.remove();
-      reject(new Error("No se pudo cargar el acceso de Google. Revisa la conexión a internet."));
-    };
-    document.head.append(script);
-  });
-  return gisLoading;
-}
-
-function driveConnected() {
-  return Boolean(driveToken && driveToken.expires > Date.now() + 60 * 1000);
-}
-
-async function connectDrive(clientId) {
-  if (!/^[\w.-]+\.apps\.googleusercontent\.com$/.test(clientId)) {
-    throw new Error("El ID de cliente no es válido. Debe terminar en .apps.googleusercontent.com.");
-  }
-  await loadGoogleScript();
-  return new Promise((resolve, reject) => {
-    const client = window.google.accounts.oauth2.initTokenClient({
-      client_id: clientId,
-      scope: driveScope,
-      callback: (response) => {
-        if (response.error || !response.access_token) {
-          reject(new Error(response.error === "access_denied" ? "No se dio permiso para usar Google Drive." : "Google no permitió la conexión (" + (response.error || "sin permiso") + ")."));
-          return;
-        }
-        driveToken = { value: response.access_token, expires: Date.now() + Number(response.expires_in || 3600) * 1000 };
-        resolve();
-      },
-      error_callback: (error) => reject(new Error(
-        error?.type === "popup_closed" ? "Se cerró la ventana de Google sin conectar."
-          : error?.type === "popup_failed_to_open" ? "El navegador bloqueó la ventana de Google. Permite las ventanas emergentes para Pulso e inténtalo de nuevo."
-            : "No se pudo conectar con Google Drive."))
-    });
-    client.requestAccessToken({ prompt: "" });
-  });
-}
-
-function disconnectDrive() {
-  if (driveToken && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(driveToken.value, () => {});
-  driveToken = null;
-}
-
-class DriveError extends Error {
-  constructor(message, status) {
-    super(message);
-    this.status = status;
-  }
-}
-
-async function driveFetch(url, options = {}) {
-  if (!driveConnected()) throw new DriveError("La conexión con Google Drive venció. Pulsa «Conectar con Google Drive».", 401);
-  let response;
-  try {
-    response = await fetch(url, { ...options, headers: { ...(options.headers ?? {}), Authorization: "Bearer " + driveToken.value } });
-  } catch {
-    throw new DriveError("No hay conexión con Google Drive. Revisa internet.", 0);
-  }
-  if (response.status === 401) {
-    driveToken = null;
-    throw new DriveError("La conexión con Google Drive venció. Pulsa «Conectar con Google Drive».", 401);
-  }
-  if (!response.ok) throw new DriveError(`Google Drive respondió con un error (${response.status}).`, response.status);
-  return response;
-}
-
-async function findDriveFile(fileId) {
-  if (fileId) {
-    try {
-      const response = await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=${fileFields},trashed`);
-      const file = await response.json();
-      if (!file.trashed) return file;
-    } catch (error) {
-      if (error.status !== 404) throw error;
-    }
-  }
-  const query = encodeURIComponent(`name = '${driveFileName}' and trashed = false`);
-  const response = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${query}&spaces=drive&orderBy=modifiedTime%20desc&pageSize=1&fields=files(${fileFields})`);
-  return (await response.json()).files?.[0] ?? null;
-}
-
-async function saveToDrive(text, fileId) {
-  if (fileId) {
-    try {
-      const response = await driveFetch(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=media&fields=${fileFields}`,
-        { method: "PATCH", headers: { "Content-Type": "application/json; charset=UTF-8" }, body: text });
-      return response.json();
-    } catch (error) {
-      if (error.status !== 404) throw error;
-    }
-  }
-  const boundary = "pulso" + crypto.randomUUID().replaceAll("-", "");
-  const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
-    JSON.stringify({ name: driveFileName, mimeType: "application/json" }) +
-    `\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${text}\r\n--${boundary}--`;
-  const response = await driveFetch(`https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=${fileFields}`,
-    { method: "POST", headers: { "Content-Type": `multipart/related; boundary=${boundary}` }, body });
-  return response.json();
-}
-
-async function loadFromDrive(fileId) {
-  const response = await driveFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`);
-  return response.text();
 }
 
 // ---- src/app.js ----
@@ -3751,7 +3629,7 @@ get("report-views").addEventListener("click", (event) => {
   for (const tab of get("report-views").children) tab.setAttribute("aria-pressed", String(tab === view));
   renderDashboard(currentBoard());
 });
-// ---- Guardar datos: archivo .json en el equipo y Google Drive ----
+// ---- Guardar datos: archivo .json en el equipo o en la carpeta de Google Drive ----
 const dataDialog = get("data-dialog");
 const dataReady = () => !document.querySelector("main").inert;
 const workspaceText = () => JSON.stringify(workspace, null, 2);
@@ -3759,7 +3637,6 @@ const timeFormat = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "sh
 let fileHandle = null;
 let autosaveTimer = 0;
 let autosaving = Promise.resolve();
-let driveProblem = "";
 let fileProblem = "";
 
 function lastBackupDay() {
@@ -3776,7 +3653,6 @@ function syncSummary() {
   const state = syncState();
   const parts = [];
   if (state.fileAuto && fileHandle) parts.push(fileProblem ? "Archivo en pausa" : "Archivo ✓");
-  if (state.driveAuto && state.driveFileId) parts.push(driveProblem || !driveConnected() ? "Drive en pausa" : "Drive ✓");
   return parts.length ? " · " + parts.join(" · ") : "";
 }
 
@@ -3787,7 +3663,7 @@ function refreshStorageLabel() {
 function scheduleAutosave() {
   if (!dataReady()) return;
   const state = syncState();
-  if (!(state.fileAuto && fileHandle) && !(state.driveAuto && state.driveFileId)) return;
+  if (!(state.fileAuto && fileHandle)) return;
   const token = ++autosaveTimer;
   setTimeout(() => {
     if (token === autosaveTimer) autosaving = autosaving.then(autosave, autosave);
@@ -3807,20 +3683,6 @@ async function autosave() {
       fileProblem = "El guardado automático en el archivo está en pausa. Abre «Guardar datos» y pulsa «Guardar en archivo .json» para reanudarlo.";
     }
   }
-  if (state.driveAuto && state.driveFileId) {
-    if (!driveConnected()) {
-      driveProblem = "El guardado automático en Drive está en pausa: pulsa «Conectar con Google Drive» en «Guardar datos».";
-    } else {
-      try {
-        const file = await saveToDrive(text, state.driveFileId);
-        updateSyncState({ driveFileId: file.id, driveLink: file.webViewLink ?? "" });
-        driveProblem = "";
-        markBackup("lastDriveSave");
-      } catch (error) {
-        driveProblem = error.message;
-      }
-    }
-  }
   refreshStorageLabel();
   if (dataDialog.open) renderDataDialog();
 }
@@ -3837,47 +3699,15 @@ function renderDataDialog() {
     fileStatus.textContent = fileProblem || `Vinculado a «${fileHandle.name}»${state.lastFileSave ? " · último guardado " + when(state.lastFileSave) : ""}`;
     fileStatus.className = "data-status " + (fileProblem ? "warn" : "ok");
   } else {
-    fileStatus.textContent = "Elige dónde guardar el archivo (por ejemplo, en tu carpeta de OneDrive o de Google Drive para escritorio). Pulso lo recordará.";
+    fileStatus.textContent = "Elige dónde guardar el archivo (en tu equipo, OneDrive o Google Drive). Pulso lo recordará.";
     fileStatus.className = "data-status";
   }
   get("file-save").textContent = fileHandle ? `⤓ Guardar en «${fileHandle.name}»` : "⤓ Guardar en archivo .json";
   get("file-save-as").hidden = !canLinkFile || !fileHandle;
   get("file-auto-row").hidden = !canLinkFile || !fileHandle;
   get("file-auto").checked = Boolean(state.fileAuto);
-  for (const id of ["file-save", "file-save-as", "drive-save"]) get(id).disabled = !ready;
+  for (const id of ["file-save", "file-save-as", "drive-folder-save"]) get(id).disabled = !ready;
 
-  const connected = driveConnected();
-  const driveStatus = get("drive-status");
-  if (!state.driveClientId) {
-    driveStatus.textContent = "Pega el ID de cliente de Google y pulsa Conectar. Si aún no lo tienes, abre «Cómo obtener el ID de cliente».";
-    driveStatus.className = "data-status";
-  } else if (!connected) {
-    driveStatus.textContent = driveProblem || (state.driveFileId ? `Sin conexión activa. Pulsa Conectar para usar «${driveFileName}» (Google pide confirmar cada vez que abres Pulso).` : "Listo para conectar.");
-    driveStatus.className = "data-status" + (driveProblem ? " warn" : "");
-  } else {
-    driveStatus.replaceChildren(state.driveFileId
-      ? `Conectado · «${driveFileName}»${state.lastDriveSave ? " · último guardado " + when(state.lastDriveSave) : ""}`
-      : "Conectado. Pulsa «Guardar en Drive ahora» para crear el archivo.");
-    if (state.driveLink) {
-      const link = element("a", "", "Abrir en Drive");
-      link.href = state.driveLink;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      driveStatus.append(" · ", link);
-    }
-    driveStatus.className = "data-status " + (driveProblem ? "warn" : "ok");
-    if (driveProblem) driveStatus.prepend(driveProblem + " ");
-  }
-  const client = get("drive-client");
-  if (document.activeElement !== client) client.value = state.driveClientId ?? "";
-  get("drive-connect").textContent = connected ? "Reconectar" : "Conectar con Google Drive";
-  get("drive-connect").className = connected ? "quiet" : "accent-button";
-  get("drive-save").hidden = !connected;
-  get("drive-load").hidden = !connected || !state.driveFileId;
-  get("drive-disconnect").hidden = !connected;
-  get("drive-auto").checked = Boolean(state.driveAuto);
-  get("drive-auto").disabled = !state.driveClientId;
-  get("drive-origin").textContent = window.location.origin;
 }
 
 function openDataDialog() {
@@ -3975,79 +3805,7 @@ get("import-file").addEventListener("change", async (event) => {
   if (await replaceWorkspace(imported, `el archivo «${file.name}»`)) dataDialog.close();
 });
 
-get("drive-client").addEventListener("change", (event) => {
-  const value = event.target.value.trim();
-  if (value !== (syncState().driveClientId ?? "")) {
-    disconnectDrive();
-    updateSyncState({ driveClientId: value, driveFileId: "", driveLink: "" });
-  }
-  renderDataDialog();
-});
-get("drive-connect").addEventListener("click", async () => {
-  dataError("");
-  const clientId = get("drive-client").value.trim();
-  updateSyncState({ driveClientId: clientId });
-  const button = get("drive-connect");
-  button.disabled = true;
-  try {
-    await connectDrive(clientId);
-    const file = await findDriveFile(syncState().driveFileId);
-    updateSyncState({ driveFileId: file?.id ?? "", driveLink: file?.webViewLink ?? "" });
-    driveProblem = "";
-    if (syncState().driveAuto && dataReady() && file) scheduleAutosave();
-  } catch (error) {
-    dataError(error.message);
-  } finally {
-    button.disabled = false;
-  }
-  refreshStorageLabel();
-  renderDataDialog();
-});
-get("drive-save").addEventListener("click", async () => {
-  dataError("");
-  if (!dataReady()) return;
-  const button = get("drive-save");
-  button.disabled = true;
-  try {
-    const file = await saveToDrive(workspaceText(), syncState().driveFileId);
-    updateSyncState({ driveFileId: file.id, driveLink: file.webViewLink ?? "" });
-    driveProblem = "";
-    markBackup("lastDriveSave");
-  } catch (error) {
-    dataError(error.message);
-  } finally {
-    button.disabled = false;
-  }
-  refreshStorageLabel();
-  renderDataDialog();
-});
-get("drive-load").addEventListener("click", async () => {
-  dataError("");
-  try {
-    const text = await loadFromDrive(syncState().driveFileId);
-    let imported;
-    try {
-      imported = validateWorkspace(JSON.parse(text));
-    } catch (error) {
-      throw new Error(`El archivo de Drive no tiene datos válidos de Pulso. ${error instanceof SyntaxError ? "" : error.message}`);
-    }
-    if (await replaceWorkspace(imported, `«${driveFileName}» de Google Drive`)) dataDialog.close();
-  } catch (error) {
-    dataError(error.message);
-  }
-});
-get("drive-disconnect").addEventListener("click", () => {
-  disconnectDrive();
-  driveProblem = "";
-  refreshStorageLabel();
-  renderDataDialog();
-});
-get("drive-auto").addEventListener("change", (event) => {
-  updateSyncState({ driveAuto: event.target.checked });
-  if (event.target.checked) scheduleAutosave();
-  refreshStorageLabel();
-  renderDataDialog();
-});
+get("drive-folder-save").addEventListener("click", () => saveToFile(true));
 
 async function restoreFileLink() {
   if (!canLinkFile || !syncState().fileLinked) return;

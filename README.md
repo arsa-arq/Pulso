@@ -55,7 +55,7 @@ Los datos se guardan en el perfil del navegador, en IndexedDB. La primera vez qu
 **Guardar datos** (al pie del menú lateral) guarda todos los tableros, tareas, responsables y la configuración en un solo archivo `.json`:
 
 - **Archivo en este equipo**: en Chrome o Edge eliges dónde guardar el archivo (por ejemplo en OneDrive o en la carpeta de Google Drive para escritorio) y Pulso lo recuerda; puede guardarlo automáticamente con cada cambio. En otros navegadores se descarga. **Abrir archivo .json** reemplaza los datos por los del archivo, con confirmación y una copia previa descargada.
-- **Google Drive**: con un ID de cliente de Google (se crea una vez en Google Cloud; los pasos están dentro de la ventana) Pulso guarda y carga «Pulso - datos.json» en tu Drive, también de forma automática. Solo pide acceso a los archivos que él mismo crea (permiso `drive.file`). Google pide confirmar la conexión cada vez que se abre Pulso.
+- **Google Drive (gratis)**: instala Google Drive para escritorio, pulsa **Guardar en Google Drive…** y elige la unidad «Google Drive › Mi unidad» (normalmente G:). Con el guardado automático, cada cambio queda en el archivo y Drive lo sube a la nube. No requiere claves ni servicios de pago.
 
 La configuración de guardado se recuerda en cada navegador.
 

@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=410ec329ef">
-  <script src="app.js?v=bb4d0e9c3c" defer></script>
+  <link rel="stylesheet" href="style.css?v=c4ed2242c7">
+  <script src="app.js?v=40842e7ac0" defer></script>
 </head>
 <body>
   <header class="top">
@@ -263,28 +263,16 @@
         </div>
         <label class="quick-check" id="file-auto-row"><input type="checkbox" id="file-auto"> Guardar automáticamente en el archivo vinculado con cada cambio</label>
       </section>
-      <section class="data-block" aria-labelledby="drive-heading">
-        <h3 id="drive-heading">☁ Google Drive</h3>
-        <p id="drive-status" class="data-status"></p>
-        <label>ID de cliente de Google<input id="drive-client" autocomplete="off" spellcheck="false" placeholder="123456789-abc.apps.googleusercontent.com"></label>
-        <div class="data-actions">
-          <button type="button" id="drive-connect" class="accent-button">Conectar con Google Drive</button>
-          <button type="button" id="drive-save" class="quiet">⤓ Guardar en Drive ahora</button>
-          <button type="button" id="drive-load" class="quiet">⤒ Cargar desde Drive</button>
-          <button type="button" id="drive-disconnect" class="quiet">Desconectar</button>
-        </div>
-        <label class="quick-check"><input type="checkbox" id="drive-auto"> Guardar automáticamente en Drive con cada cambio</label>
-        <details class="drive-help">
-          <summary>Cómo obtener el ID de cliente (una sola vez, gratis)</summary>
-          <ol>
-            <li>Entra a <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Google Cloud</a> con tu cuenta de Google y crea un proyecto llamado «Pulso».</li>
-            <li>En <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer">Google Drive API</a> pulsa <strong>Habilitar</strong>.</li>
-            <li>En <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">Google Auth Platform</a> pulsa <strong>Comenzar</strong>: nombre «Pulso», tu correo, público <strong>Externo</strong>. En <strong>Público</strong>, agrega tu correo como usuario de prueba.</li>
-            <li>En <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Clientes</a> pulsa <strong>Crear cliente</strong>, tipo <strong>Aplicación web</strong>. En <strong>Orígenes autorizados de JavaScript</strong> agrega <code id="drive-origin"></code> y también <code>https://arsa-arq.github.io</code> y <code>http://127.0.0.1:4317</code>.</li>
-            <li>Copia el <strong>ID de cliente</strong> (termina en .apps.googleusercontent.com), pégalo arriba y pulsa <strong>Conectar con Google Drive</strong>.</li>
-          </ol>
-          <p class="field-hint">Pulso solo pide permiso para los archivos que él mismo crea en tu Drive (no ve tus demás archivos). El archivo se llama «Pulso - datos.json».</p>
-        </details>
+      <section class="data-block drive-block" aria-labelledby="drive-heading">
+        <h3 id="drive-heading">☁ Guardar en Google Drive (gratis)</h3>
+        <p class="data-status">Usa la aplicación gratuita <strong>Google Drive para escritorio</strong>: crea en tu PC una unidad «Google Drive» que se sincroniza sola con tu Drive personal. No necesita claves ni servicios de pago.</p>
+        <ol class="drive-steps">
+          <li>Instala <a href="https://www.google.com/drive/download/" target="_blank" rel="noopener noreferrer">Google Drive para escritorio</a> e inicia sesión con tu cuenta de Google (una sola vez).</li>
+          <li>Pulsa <strong>Guardar en Google Drive…</strong> y, en la ventana, elige <strong>Google Drive › Mi unidad</strong> (normalmente la unidad <strong>G:</strong>). Puedes crear ahí una carpeta «Pulso».</li>
+          <li>Deja marcado <strong>Guardar automáticamente</strong>: cada cambio queda en el archivo y Drive lo sube a la nube.</li>
+        </ol>
+        <div class="data-actions"><button type="button" id="drive-folder-save" class="accent-button">☁ Guardar en Google Drive…</button></div>
+        <p class="field-hint">Para recuperar los datos en otro equipo, usa <strong>Abrir archivo .json</strong> y elige el archivo en Google Drive.</p>
       </section>
       <p id="data-error" role="alert"></p>
     </form>
