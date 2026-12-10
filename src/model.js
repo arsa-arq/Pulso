@@ -533,7 +533,7 @@ export function managementReport(data, today) {
     const percent = total ? Math.round(counts.done / total * 100) : 0;
     const health = !total ? "empty" : counts.done === total ? "done" : blocks.length || overdue ? "attention" : "ontrack";
     const sprint = board.sprints?.find((item) => item.id === board.activeSprintId);
-    return { id: board.id, name: board.name, total, ...counts, overdue, blocks, percent, health, sprint: sprint?.name ?? "",
+    return { id: board.id, name: board.name, total, ...counts, overdue, blocks, percent, health, sprint: sprint?.name ?? "", life: boardLife(board, today),
       stages: stages.map((stage) => ({ name: stage.name, complete: Boolean(stage.complete), count: activities.filter((task) => task.stage === stage.id).length })) };
   });
   const sum = (key) => projects.reduce((total, project) => total + project[key], 0);
@@ -547,3 +547,21 @@ export function managementReport(data, today) {
 }
 
 export const healthLabels = { ontrack: "Al día", attention: "Requiere atención", done: "Completado", empty: "Sin actividades" };
+
+// Vida del tablero: periodo entre su fecha de inicio y de fin.
+export function boardLife(board, today) {
+  if (!board?.start || !board?.end || board.start > board.end) return null;
+  const total = daysBetween(board.start, board.end) + 1;
+  const elapsed = Math.min(total, Math.max(0, daysBetween(board.start, today) + 1));
+  const remaining = Math.max(0, daysBetween(today, board.end));
+  const state = today < board.start ? "before" : today > board.end ? "ended" : "active";
+  return { start: board.start, end: board.end, total, elapsed: state === "before" ? 0 : elapsed, remaining, state,
+    percent: Math.round((state === "before" ? 0 : elapsed) / total * 100) };
+}
+
+// Vida remanente del tablero respecto a la fecha final de una tarea (días entre su vencimiento y el fin del tablero).
+export function taskLife(board, task, today) {
+  const life = boardLife(board, today);
+  if (!life || !task?.due) return life ? { life, margin: null, daysToDue: null } : null;
+  return { life, margin: daysBetween(task.due, life.end), daysToDue: daysBetween(today, task.due) };
+}

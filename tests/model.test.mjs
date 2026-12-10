@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
-  subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport
+  subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -331,4 +331,18 @@ test("informe gerencial: estatus de actividades y bloqueos por proyecto", () => 
   assert.equal(second.health, "empty");
   assert.equal(report.totals.blocks, 2);
   assert.equal(report.totals.total, 3);
+});
+
+test("vida del tablero y vida remanente de una tarea", () => {
+  const board = { start: "2026-12-01", end: "2026-12-31" };
+  const life = boardLife(board, "2026-12-10");
+  assert.deepEqual([life.total, life.elapsed, life.remaining, life.state, life.percent], [31, 10, 21, "active", 32]);
+  assert.equal(boardLife(board, "2026-11-20").state, "before");
+  assert.equal(boardLife(board, "2027-01-05").remaining, 0);
+  assert.equal(boardLife({ start: "2026-12-05", end: "2026-12-01" }, "2026-12-10"), null);
+  assert.equal(boardLife({}, "2026-12-10"), null);
+  assert.equal(taskLife(board, { due: "2026-12-20" }, "2026-12-10").margin, 11);
+  assert.equal(taskLife(board, { due: "2027-01-03" }, "2026-12-10").margin, -3);
+  assert.equal(taskLife(board, {}, "2026-12-10").margin, null);
+  assert.equal(taskLife({}, { due: "2026-12-20" }, "2026-12-10"), null);
 });

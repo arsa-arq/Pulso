@@ -50,6 +50,12 @@ Los datos se guardan en el perfil del navegador, en IndexedDB. La primera vez qu
 
 **Descargar copia** (al pie del menú lateral) exporta un JSON con fecha (`pulso-tableros-AAAA-MM-DD.json`). **Importar copia** restaura un JSON exportado. Pulso valida el archivo, pide confirmación y antes descarga una copia de los datos actuales (`pulso-antes-de-importar-…`). La importación reemplaza todos los tableros. Las pestañas abiertas de Pulso se sincronizan entre sí. Para revisar el diseño móvil durante la etapa local, activa la vista de dispositivo en las herramientas de desarrollo del navegador.
 
+### Vida del tablero y menú contraído
+
+Al crear un tablero se indica su **periodo de vida** (inicio y fin); en los tableros existentes se define en **Configurar tablero › General**. Bajo el nombre del tablero se ve el periodo, los días que quedan y el porcentaje transcurrido. En el editor de tareas, junto al vencimiento, Pulso indica la **vida remanente**: los días que le quedan al tablero después del vencimiento de la tarea (o cuántos días se pasa del fin). La tarjeta lo muestra con «⏳ 30 d» (en rojo si vence después del fin del tablero), y el informe gerencial incluye la vida de cada proyecto.
+
+El botón **«** de la cabecera del menú lateral lo oculta y deja una barra de iconos verde oscuro con los tableros (por sus iniciales), Nuevo tablero, Configurar tablero, Informes, Descargar copia e Importar copia; **»** lo vuelve a mostrar. Pulso recuerda la preferencia. La interfaz usa fuentes y controles compactos en el computador para dejar más área de trabajo; en el teléfono los controles conservan su tamaño táctil.
+
 ### Informes
 
 El botón **Informes**, al pie del menú lateral, abre el informe gerencial con la ejecución de los proyectos (cada tablero es un proyecto), con fecha de corte de hoy:

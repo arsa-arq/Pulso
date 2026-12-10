@@ -556,7 +556,7 @@ function managementReport(data, today) {
     const percent = total ? Math.round(counts.done / total * 100) : 0;
     const health = !total ? "empty" : counts.done === total ? "done" : blocks.length || overdue ? "attention" : "ontrack";
     const sprint = board.sprints?.find((item) => item.id === board.activeSprintId);
-    return { id: board.id, name: board.name, total, ...counts, overdue, blocks, percent, health, sprint: sprint?.name ?? "",
+    return { id: board.id, name: board.name, total, ...counts, overdue, blocks, percent, health, sprint: sprint?.name ?? "", life: boardLife(board, today),
       stages: stages.map((stage) => ({ name: stage.name, complete: Boolean(stage.complete), count: activities.filter((task) => task.stage === stage.id).length })) };
   });
   const sum = (key) => projects.reduce((total, project) => total + project[key], 0);
@@ -570,6 +570,24 @@ function managementReport(data, today) {
 }
 
 const healthLabels = { ontrack: "Al día", attention: "Requiere atención", done: "Completado", empty: "Sin actividades" };
+
+// Vida del tablero: periodo entre su fecha de inicio y de fin.
+function boardLife(board, today) {
+  if (!board?.start || !board?.end || board.start > board.end) return null;
+  const total = daysBetween(board.start, board.end) + 1;
+  const elapsed = Math.min(total, Math.max(0, daysBetween(board.start, today) + 1));
+  const remaining = Math.max(0, daysBetween(today, board.end));
+  const state = today < board.start ? "before" : today > board.end ? "ended" : "active";
+  return { start: board.start, end: board.end, total, elapsed: state === "before" ? 0 : elapsed, remaining, state,
+    percent: Math.round((state === "before" ? 0 : elapsed) / total * 100) };
+}
+
+// Vida remanente del tablero respecto a la fecha final de una tarea (días entre su vencimiento y el fin del tablero).
+function taskLife(board, task, today) {
+  const life = boardLife(board, today);
+  if (!life || !task?.due) return life ? { life, margin: null, daysToDue: null } : null;
+  return { life, margin: daysBetween(task.due, life.end), daysToDue: daysBetween(today, task.due) };
+}
 
 // ---- src/storage.js ----
 // Almacenamiento: IndexedDB con respaldo en localStorage.
@@ -1212,6 +1230,9 @@ function ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, 
 
 // ---- src/app.js ----
 // Interfaz principal de Pulso: estado de la sesión, tablero, diálogos y eventos.
+const daysUntil = (from, to) => Math.max(0, Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000));
+const shortDay = (value) => dateFormat.format(new Date(value + "T00:00:00"));
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const taskDialog = get("task-dialog");
 const taskForm = get("task-form");
 const boardDialog = get("board-dialog");
@@ -1494,6 +1515,15 @@ function card(task, stage, today, stageTasks) {
   }
   if (task.points !== "" && task.points != null) meta.append(element("span", "badge", task.points + " pts"));
   if (task.epic) meta.append(element("span", "badge badge-epic", task.epic));
+  const lifeInfo = !state || state !== "done" ? taskLife(board, task, today) : null;
+  if (lifeInfo?.margin != null) {
+    const late = lifeInfo.margin < 0;
+    const badge = element("span", "badge badge-life" + (late ? " badge-life-late" : ""), `⏳ ${lifeInfo.margin} d`);
+    badge.title = late ? `Vence ${plural(-lifeInfo.margin, "día")} después del fin del tablero`
+      : `Vida remanente del tablero al vencer: ${plural(lifeInfo.margin, "día")}`;
+    badge.setAttribute("aria-label", badge.title);
+    meta.append(badge);
+  }
   const children = subtaskProgress(board, task.id);
   if (children.total) {
     const badge = element("span", "badge badge-sub" + (children.done === children.total ? " badge-complete" : ""), `↳ ${children.done}/${children.total}`);
@@ -1801,6 +1831,11 @@ function setSidebar(open) {
     get("sidebar").inert = !open;
   } else {
     document.body.classList.toggle("sidebar-collapsed", !open);
+    try {
+      localStorage.setItem("pulso.sidebar", open ? "open" : "rail");
+    } catch {
+      // Sin almacenamiento: el estado del menú solo dura esta sesión.
+    }
     get("sidebar").inert = false;
   }
   get("menu-toggle").setAttribute("aria-expanded", String(open));
@@ -1919,9 +1954,27 @@ function render(focusStage = false) {
   const today = localDate(new Date());
   renderSummary(board);
   renderSidebar(board, today);
+  renderRail(board);
   renderDashboard(board);
   get("boards").replaceChildren(...workspace.boards.map((item) => new Option(item.name, item.id, false, item.id === board.id)));
   get("board-title").textContent = board.name;
+  const life = boardLife(board, today);
+  const lifeLine = get("board-life");
+  lifeLine.replaceChildren();
+  if (life) {
+    const status = life.state === "before" ? `empieza en ${plural(daysUntil(today, life.start), "día")}`
+      : life.state === "ended" ? "periodo terminado" : `${life.remaining === 1 ? "queda 1 día" : `quedan ${life.remaining} días`} · ${life.percent} % transcurrido`;
+    const meter = element("span", "life-meter");
+    const fill = element("span");
+    fill.style.width = life.percent + "%";
+    meter.append(fill);
+    meter.setAttribute("aria-hidden", "true");
+    lifeLine.append(`Vida: ${shortDay(life.start)} – ${shortDay(life.end)} · ${status}`, meter);
+    lifeLine.classList.toggle("life-ended", life.state === "ended");
+  } else {
+    lifeLine.append("Sin periodo de vida · defínelo en Configurar tablero");
+    lifeLine.classList.remove("life-ended");
+  }
   get("stages").replaceChildren();
   get("columns").replaceChildren();
   for (const [position, stage] of stages.entries()) {
@@ -2064,6 +2117,7 @@ function openTask(stage, task) {
   updateStatusEmail();
   renderChecklist();
   renderSubtasks();
+  updateTaskLife();
   updateRelationsCount();
   editingTask.snapshot = taskSnapshot();
   if (!taskDialog.open) taskDialog.showModal();
@@ -2117,6 +2171,31 @@ function taskSnapshot() {
 function taskChanged() {
   return !editingTask?.taskId || taskSnapshot() !== editingTask.snapshot;
 }
+
+
+function updateTaskLife() {
+  const hint = get("task-life");
+  const board = editingBoard();
+  const today = localDate(new Date());
+  const info = taskLife(board, { due: taskForm.elements.due.value }, today);
+  hint.classList.remove("life-late");
+  if (!info) {
+    hint.textContent = "Define el inicio y el fin del tablero en Configurar tablero para ver la vida remanente.";
+    return;
+  }
+  const { life, margin } = info;
+  const lifeText = life.state === "ended" ? `El tablero terminó el ${shortDay(life.end)}.`
+    : `El tablero termina el ${shortDay(life.end)}; le ${life.remaining === 1 ? "queda 1 día" : `quedan ${life.remaining} días`}.`;
+  if (margin === null) {
+    hint.textContent = lifeText + " Indica el vencimiento para ver la vida remanente de la tarea.";
+  } else if (margin < 0) {
+    hint.classList.add("life-late");
+    hint.textContent = `${lifeText} Esta tarea vence ${plural(-margin, "día")} después del fin del tablero.`;
+  } else {
+    hint.textContent = `${lifeText} Vida remanente al vencer esta tarea: ${plural(margin, "día")}.`;
+  }
+}
+taskForm.elements.due.addEventListener("input", updateTaskLife);
 
 function updateRelationsCount() {
   const count = taskForm.elements.dependsOn.selectedOptions.length + (taskForm.elements.epic.value.trim() ? 1 : 0);
@@ -2630,6 +2709,11 @@ function openBoard(configure) {
   boardForm.reset();
   boardForm.elements.name.setCustomValidity("");
   boardForm.elements.name.value = configure ? currentBoard().name : "";
+  boardForm.elements.start.value = configure ? currentBoard().start ?? "" : localDate(new Date());
+  boardForm.elements.end.value = configure ? currentBoard().end ?? "" : "";
+  boardForm.elements.end.setCustomValidity("");
+  // En un tablero nuevo el periodo de vida es obligatorio; en los existentes se puede completar después.
+  boardForm.elements.start.required = boardForm.elements.end.required = !configure;
   get("font-settings").hidden = !configure;
   get("icon-settings").hidden = !configure;
   boardForm.elements.appIcon.value = appIcons.has(workspace.appIcon) ? workspace.appIcon : "wave";
@@ -2663,6 +2747,9 @@ for (const input of [taskForm.elements.title, boardForm.elements.name]) {
   input.addEventListener("input", () => input.setCustomValidity(""));
 }
 taskForm.addEventListener("submit", saveTask);
+for (const input of [boardForm.elements.start, boardForm.elements.end]) {
+  input.addEventListener("input", () => boardForm.elements.end.setCustomValidity(""));
+}
 taskForm.elements.owner.addEventListener("change", () => {
   refreshTaskOwners(workspace.boards.find((board) => board.id === editingTask.boardId));
 });
@@ -2710,6 +2797,14 @@ boardForm.addEventListener("submit", (event) => {
   const stageNames = new Set(stages.map((stage) => normalize(stage.name)));
   const owners = ownerDrafts.map((owner) => ({ ...owner, name: owner.name.trim(), email: owner.email.trim() }));
   const ownerNames = new Set(owners.map((owner) => normalize(owner.name)));
+  const start = boardForm.elements.start.value;
+  const end = boardForm.elements.end.value;
+  if (Boolean(start) !== Boolean(end) || (start && end && start > end)) {
+    get("general-settings").open = true;
+    boardForm.elements.end.setCustomValidity(start > end ? "La fecha de fin debe ser igual o posterior al inicio." : "Indica la fecha de inicio y la de fin.");
+    boardForm.elements.end.reportValidity();
+    return;
+  }
   if (renamingBoard && (ownerNames.has("") || ownerNames.size !== owners.length)) {
     get("owner-settings").open = true;
     error.textContent = "Cada responsable debe tener un nombre distinto y no puede quedar vacío.";
@@ -2738,6 +2833,8 @@ boardForm.addEventListener("submit", (event) => {
         recordStage(task, target, stageOptions, task.history);
       }
       board.name = name;
+      board.start = start;
+      board.end = end;
       const oldNames = new Map((board.owners ?? []).map((owner) => [owner.id, normalize(owner.name)]));
       const renamedOwners = new Map(owners.filter((owner) => oldNames.has(owner.id))
         .map((owner) => [oldNames.get(owner.id), owner.name]));
@@ -2754,6 +2851,7 @@ boardForm.addEventListener("submit", (event) => {
       board.stages = stages;
     } else {
       const board = newBoard(name, localDate(new Date()));
+      Object.assign(board, { start, end });
       next.boards.push(board);
       next.activeId = board.id;
     }
@@ -2799,8 +2897,19 @@ new ResizeObserver(([entry]) => {
   document.documentElement.style.setProperty("--top-height", Math.round(entry.borderBoxSize?.[0]?.blockSize ?? entry.target.offsetHeight) + "px");
 }).observe(document.querySelector("header.top"));
 // En escritorio el menú de tableros queda siempre visible; el botón ☰ solo existe en pantallas estrechas.
-narrowScreen.addEventListener("change", () => setSidebar(!narrowScreen.matches));
-setSidebar(!narrowScreen.matches);
+const railStored = () => {
+  try {
+    return localStorage.getItem("pulso.sidebar") === "rail";
+  } catch {
+    return false;
+  }
+};
+narrowScreen.addEventListener("change", () => setSidebar(!narrowScreen.matches && !railStored()));
+setSidebar(!narrowScreen.matches && !railStored());
+get("sidebar-collapse").addEventListener("click", () => {
+  setSidebar(false);
+  get("rail").querySelector(".rail-expand")?.focus();
+});
 get("configure-board").addEventListener("click", () => {
   closeSidebarOnPhone();
   openBoard(true);
@@ -3042,6 +3151,10 @@ function renderReport() {
     const name = element("th", "", project.name);
     name.scope = "row";
     if (project.sprint) name.append(element("small", "report-sub", "Sprint activo: " + project.sprint));
+    if (project.life) {
+      const left = project.life.state === "ended" ? "terminado" : project.life.state === "before" ? "por iniciar" : `quedan ${plural(project.life.remaining, "día")}`;
+      name.append(element("small", "report-sub", `Vida: ${shortDay(project.life.start)} – ${shortDay(project.life.end)} · ${left}`));
+    }
     const health = element("td");
     health.append(element("span", "report-health health-" + project.health, healthLabels[project.health]));
     const progress = element("td");
@@ -3103,4 +3216,45 @@ get("print-report").addEventListener("click", () => {
 });
 window.addEventListener("afterprint", () => document.body.classList.remove("printing-report"));
 reportDialog.querySelector(".close").addEventListener("click", () => reportDialog.close());
+
+
+// Barra de iconos que queda al ocultar el menú lateral (solo en escritorio).
+function renderRail(activeBoard) {
+  const rail = get("rail");
+  const focused = document.activeElement?.closest?.("#rail [data-rail]")?.dataset.rail;
+  const item = (key, icon, label, action, className = "") => {
+    const control = button("rail-button " + className, "", action);
+    control.dataset.rail = key;
+    control.append(element("span", "rail-icon", icon));
+    control.setAttribute("aria-label", label);
+    control.title = label;
+    return control;
+  };
+  const expand = item("expand", "»", "Mostrar menú lateral", () => {
+    setSidebar(true);
+    get("sidebar-collapse").focus();
+  }, "rail-expand");
+  const boards = element("div", "rail-group rail-boards");
+  boards.setAttribute("role", "group");
+  boards.setAttribute("aria-label", "Tableros");
+  for (const board of workspace.boards) {
+    const control = item("b:" + board.id, initials(board.name) || "•", `Tablero: ${board.name}`, () => {
+      selectBoard(board.id);
+      render();
+    }, "rail-board");
+    if (board.id === activeBoard.id) control.setAttribute("aria-current", "true");
+    boards.append(control);
+  }
+  const actions = element("div", "rail-group rail-actions");
+  actions.append(
+    item("new", "＋", "Nuevo tablero", () => get("new-board").click()),
+    item("configure", "⚙︎", "Configurar tablero", () => get("configure-board").click()),
+    element("hr", "rail-sep"),
+    item("reports", "▤", "Informes", () => get("open-reports").click()),
+    item("export", "↓", "Descargar copia", () => get("export").click()),
+    item("import", "↑", "Importar copia", () => get("import").click())
+  );
+  rail.replaceChildren(expand, boards, actions);
+  if (focused) rail.querySelector(`[data-rail="${CSS.escape(focused)}"]`)?.focus();
+}
 })();
