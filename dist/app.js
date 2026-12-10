@@ -5622,4 +5622,60 @@ for (const group of ["icon-gallery", "icon-backgrounds"]) {
     options[(index + keys[event.key] + options.length) % options.length].click();
   });
 }
+
+
+// Ancho del menú lateral: se arrastra el borde derecho (o flechas del teclado); doble clic vuelve al ancho normal.
+const sidebarHandle = get("sidebar-resize");
+const sidebarLimits = () => ({ min: 200, max: Math.max(220, Math.min(560, Math.round(window.innerWidth * 0.5))) });
+function setSidebarWidth(width, save = true) {
+  const { min, max } = sidebarLimits();
+  const value = width === null ? null : Math.round(Math.min(max, Math.max(min, width)));
+  if (value === null) document.documentElement.style.removeProperty("--sidebar-width");
+  else document.documentElement.style.setProperty("--sidebar-width", value + "px");
+  const current = Math.round(get("sidebar").getBoundingClientRect().width) || value || 0;
+  sidebarHandle.setAttribute("aria-valuemin", String(min));
+  sidebarHandle.setAttribute("aria-valuemax", String(max));
+  sidebarHandle.setAttribute("aria-valuenow", String(value ?? current));
+  if (!save) return;
+  try {
+    if (value === null) localStorage.removeItem("pulso.sidebarWidth");
+    else localStorage.setItem("pulso.sidebarWidth", String(value));
+  } catch {
+    // Sin almacenamiento: el ancho solo dura esta sesión.
+  }
+}
+{
+  const saved = Number(localStorage.getItem("pulso.sidebarWidth"));
+  if (saved) setSidebarWidth(saved, false);
+}
+sidebarHandle.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || narrowScreen.matches) return;
+  event.preventDefault();
+  const left = get("sidebar").getBoundingClientRect().left;
+  sidebarHandle.setPointerCapture(event.pointerId);
+  document.body.classList.add("resizing-sidebar");
+  const move = (moveEvent) => setSidebarWidth(moveEvent.clientX - left, false);
+  const end = (endEvent) => {
+    sidebarHandle.removeEventListener("pointermove", move);
+    sidebarHandle.removeEventListener("pointerup", end);
+    sidebarHandle.removeEventListener("pointercancel", end);
+    document.body.classList.remove("resizing-sidebar");
+    setSidebarWidth(endEvent.clientX - left);
+  };
+  sidebarHandle.addEventListener("pointermove", move);
+  sidebarHandle.addEventListener("pointerup", end);
+  sidebarHandle.addEventListener("pointercancel", end);
+});
+sidebarHandle.addEventListener("dblclick", () => setSidebarWidth(null));
+sidebarHandle.addEventListener("keydown", (event) => {
+  const step = event.shiftKey ? 48 : 16;
+  const width = get("sidebar").getBoundingClientRect().width;
+  if (event.key === "ArrowRight") setSidebarWidth(width + step);
+  else if (event.key === "ArrowLeft") setSidebarWidth(width - step);
+  else if (event.key === "Home") setSidebarWidth(sidebarLimits().min);
+  else if (event.key === "End") setSidebarWidth(sidebarLimits().max);
+  else if (event.key === "Enter" || event.key === "Escape") setSidebarWidth(null);
+  else return;
+  event.preventDefault();
+});
 })();

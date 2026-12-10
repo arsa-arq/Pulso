@@ -928,3 +928,13 @@ dialog.data-dialog{width:min(100% - 1.5rem,46rem)}
 .tree-move{min-width:24px;min-height:24px;padding:0;border:1px solid transparent;border-radius:6px;background:none;color:inherit;font-size:.7rem;line-height:1;cursor:pointer}
 .tree-move:hover:not(:disabled),.tree-move:focus-visible{border-color:currentColor;background:color-mix(in srgb,currentColor 10%,transparent)}
 .tree-move:disabled{opacity:.3;cursor:default}
+/* Ancho ajustable del menú lateral (solo en computador) */
+.sidebar-resize{display:none}
+@media (min-width:801px){
+  .sidebar{flex-basis:var(--sidebar-width,15.5rem);width:var(--sidebar-width,15.5rem)}
+  .sidebar-resize{display:block;position:absolute;top:0;right:-4px;bottom:0;width:8px;cursor:col-resize;z-index:5;touch-action:none}
+  .sidebar-resize::after{content:"";position:absolute;top:0;bottom:0;left:3px;width:2px;background:transparent;transition:background .15s}
+  .sidebar-resize:hover::after,.sidebar-resize:focus-visible::after,body.resizing-sidebar .sidebar-resize::after{background:var(--accent)}
+  .sidebar-resize:focus-visible{outline:none}
+  body.resizing-sidebar{cursor:col-resize;user-select:none}
+}
