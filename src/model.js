@@ -1167,45 +1167,61 @@ export function unfinishedInSprint(board, sprintId) {
   return board.tasks.filter((task) => task.sprintId === sprintId && !stages.find((stage) => stage.id === task.stage)?.complete);
 }
 
-// Propuesta de nuevo sprint: empieza en la fecha final del sprint activo y dura lo mismo que él.
-export function sprintDraft(board, today = localDate(new Date())) {
-  const active = activeSprint(board);
-  const start = active?.end || today;
-  const length = active?.start && active?.end && active.end >= active.start ? daysBetween(active.start, active.end) : 6;
-  // Nombre: siguiente número después del más alto usado (Sprint 0, 1, 2 → Sprint 3).
-  const sprints = board.sprints ?? [];
-  const numbered = sprints.map((sprint) => /^(.*?)(\d+)\s*$/.exec(sprint.name)).filter(Boolean);
-  const base = numbered.length ? numbered.reduce((best, match) => Number(match[2]) > Number(best[2]) ? match : best) : null;
-  let name = base ? `${base[1]}${Number(base[2]) + 1}` : nextSprint(board, today).name;
-  while (nameTaken(sprints.map((sprint) => sprint.name), name)) name += " (nuevo)";
-  return { name, start, end: shiftDate(start, Math.max(0, length)), goal: "" };
+// Semana del calendario que contiene una fecha: inicio y fin según el día de inicio de semana
+// (1 = lunes, 0 = domingo) y número de semana ISO 8601 (tomado del lunes de esa semana).
+export function isoWeek(date) {
+  const day = new Date(date + "T00:00:00Z");
+  const weekday = day.getUTCDay() || 7;
+  day.setUTCDate(day.getUTCDate() + 4 - weekday);
+  const year = day.getUTCFullYear();
+  const week = Math.ceil(((day - Date.UTC(year, 0, 1)) / 86400000 + 1) / 7);
+  return { week, year };
 }
 
-// Crea el sprint para todos los tableros; opcionalmente pasa a él las tareas no terminadas del sprint activo y lo activa.
-export function createSprint(data, fields, { moveOpen = false, activate = true } = {}) {
-  const previous = activeSprint(data);
+export function weekFor(date, weekStart = 1) {
+  const weekday = new Date(date + "T00:00:00Z").getUTCDay();
+  const start = shiftDate(date, -((weekday - weekStart + 7) % 7));
+  const end = shiftDate(start, 6);
+  const { week, year } = isoWeek(weekStart === 0 ? shiftDate(start, 1) : start);
+  return { name: `Semana ${week} · ${year}`, start, end };
+}
+
+export const weekStartOf = (data) => Number(data?.settings?.calendar?.weekStart ?? 1) === 0 ? 0 : 1;
+
+// Sprint vigente: el que contiene la fecha de hoy (si se cruzan, el que empezó más tarde).
+export function currentSprint(sprints, today) {
+  return (sprints ?? []).filter((sprint) => sprint.start <= today && sprint.end >= today)
+    .sort((a, b) => b.start.localeCompare(a.start))[0] ?? null;
+}
+
+// Propuesta de nuevo sprint: la primera semana, desde la actual, que aún no tiene sprint.
+export function sprintDraft(data, today = localDate(new Date())) {
+  const weekStart = weekStartOf(data);
+  let day = today;
+  for (let index = 0; index < 260; index++) {
+    const week = weekFor(day, weekStart);
+    if (!(data.sprints ?? []).some((sprint) => sprint.start <= week.end && sprint.end >= week.start)) return { ...week, goal: "" };
+    day = shiftDate(week.end, 1);
+  }
+  return { ...weekFor(today, weekStart), goal: "" };
+}
+
+// Crea el sprint semanal para todos los tableros. Las tareas no terminadas pasan solas cuando empieza (ver shareSprints).
+export function createSprint(data, fields) {
   const sprint = { id: crypto.randomUUID(), name: fields.name.trim(), start: fields.start, end: fields.end, goal: fields.goal ?? "" };
   data.sprints = [...(data.sprints ?? []), sprint];
-  let moved = 0;
-  if (moveOpen && previous) {
-    for (const board of data.boards ?? []) {
-      for (const task of unfinishedInSprint(board, previous.id)) {
-        task.sprintId = sprint.id;
-        moved++;
-      }
-    }
-  }
-  if (activate) data.activeSprintId = sprint.id;
   shareSprints(data);
-  return { sprint, moved };
+  return { sprint };
 }
 
 export function sprintProblem(board, fields, editingId = "") {
   if (!fields.name?.trim()) return "Escribe un nombre para el sprint.";
   if (!fields.start || !fields.end) return "Indica las fechas de inicio y fin.";
   if (fields.start > fields.end) return "La fecha final debe ser igual o posterior a la inicial.";
-  const others = (board.sprints ?? []).filter((sprint) => sprint.id !== editingId).map((sprint) => sprint.name);
-  if (nameTaken(others, fields.name)) return "Ya hay un sprint con ese nombre en este tablero.";
+  const others = (board.sprints ?? []).filter((sprint) => sprint.id !== editingId);
+  const overlap = others.find((sprint) => sprint.start <= fields.end && sprint.end >= fields.start);
+  if (overlap) return `Esa semana ya tiene el sprint «${overlap.name}».`;
+  if (nameTaken(others.map((sprint) => sprint.name), fields.name)) return "Ya hay un sprint con ese nombre.";
   return "";
 }
 
@@ -1245,16 +1261,54 @@ export function shareSprints(data, today = localDate(new Date())) {
     data.migrations.globalSprints = true;
     changed = true;
   }
-  if (!Array.isArray(data.sprints) || !data.sprints.length) {
-    const sprint = firstSprint(today);
-    data.sprints = [sprint];
-    data.activeSprintId = sprint.id;
+  if (!data.migrations.weeklySprints && Array.isArray(data.sprints) && data.sprints.length) {
+    // Sprints semanales: cada sprint existente pasa a la semana del calendario de su inicio
+    // (el que incluye hoy, a la semana actual); los que caen en la misma semana se unen.
+    const weekStart = weekStartOf(data);
+    const kept = new Map();
+    const idMap = new Map();
+    for (const sprint of [...data.sprints].sort((x, y) => x.start.localeCompare(y.start))) {
+      const week = weekFor(sprint.start <= today && sprint.end >= today ? today : sprint.start, weekStart);
+      const twin = kept.get(week.start);
+      if (twin) {
+        idMap.set(sprint.id, twin.id);
+        continue;
+      }
+      Object.assign(sprint, week);
+      kept.set(week.start, sprint);
+    }
+    if (idMap.size) {
+      data.sprints = data.sprints.filter((sprint) => !idMap.has(sprint.id));
+      for (const board of data.boards) {
+        for (const task of board.tasks) if (idMap.has(task.sprintId)) task.sprintId = idMap.get(task.sprintId);
+        for (const events of Object.values(board.sprintWork ?? {})) for (const event of events) if (idMap.has(event.sprint)) event.sprint = idMap.get(event.sprint);
+      }
+    }
+    data.migrations.weeklySprints = true;
     changed = true;
   }
-  if (data.activeSprintId !== "" && !data.sprints.some((sprint) => sprint.id === data.activeSprintId)) {
-    const current = data.sprints.find((sprint) => sprint.start <= today && sprint.end >= today) ?? data.sprints.at(-1);
-    data.activeSprintId = current.id;
+  if (!Array.isArray(data.sprints) || !data.sprints.length) {
+    data.migrations.weeklySprints = true;
+    data.sprints = [{ id: crypto.randomUUID(), ...weekFor(today, weekStartOf(data)), goal: "" }];
     changed = true;
+  }
+  // Solo es vigente el sprint cuyas fechas incluyen hoy; si ninguno, no hay sprint activo.
+  const current = currentSprint(data.sprints, today);
+  if ((data.activeSprintId ?? "") !== (current?.id ?? "")) {
+    data.activeSprintId = current?.id ?? "";
+    changed = true;
+  }
+  // Tareas no terminadas de sprints ya cerrados: pasan al sprint vigente o quedan «Sin sprint».
+  // Si entre el fin de su sprint y el vigente hubo días sin sprint, ya habían quedado «Sin sprint».
+  const ended = new Map(data.sprints.filter((sprint) => sprint.end < today).map((sprint) => [sprint.id, sprint]));
+  for (const board of data.boards) {
+    const stages = boardStages(board);
+    for (const task of board.tasks) {
+      const sprint = ended.get(task.sprintId);
+      if (!sprint || stages.find((stage) => stage.id === task.stage)?.complete) continue;
+      task.sprintId = current && current.start <= shiftDate(sprint.end, 1) ? current.id : "";
+      changed = true;
+    }
   }
   const order = data.sprints.map((sprint) => sprint.id).join();
   data.sprints.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));

@@ -4,7 +4,7 @@ import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
   subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife,
-  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport, workTasks, taskExpected, taskEarned, taskExecution, moveBoard, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, shareSprints
+  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport, workTasks, taskExpected, taskEarned, taskExecution, moveBoard, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, shareSprints, isoWeek, weekFor
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -535,22 +535,29 @@ test("mover tableros arriba y abajo en el menú", () => {
   assert.deepEqual(data.boards.map((board) => board.id), ["c", "a", "b"]);
 });
 
-test("crear sprint desde la configuración: inicia al final del activo y pasa lo pendiente", () => {
+test("sprints semanales: nombre por número de semana, vigencia por fechas y paso de pendientes", () => {
+  assert.deepEqual(isoWeek("2026-12-10"), { week: 50, year: 2026 });
+  assert.deepEqual(isoWeek("2027-01-01"), { week: 53, year: 2026 });
+  assert.deepEqual(weekFor("2026-12-10", 1), { name: "Semana 50 · 2026", start: "2026-12-07", end: "2026-12-13" });
+  assert.deepEqual(weekFor("2026-12-10", 0), { name: "Semana 50 · 2026", start: "2026-12-06", end: "2026-12-12" });
   const board = { stages: [{ id: "todo", name: "Por hacer" }, { id: "done", name: "Hecho", complete: true }],
-    sprints: [{ id: "s1", name: "Sprint 1", start: "2026-12-01", end: "2026-12-14" }], activeSprintId: "s1",
     tasks: [{ id: "a", title: "A", stage: "todo", sprintId: "s1" }, { id: "b", title: "B", stage: "done", sprintId: "s1" }, { id: "c", title: "C", stage: "todo", sprintId: "" }] };
-  const draft = sprintDraft(board, "2026-12-10");
-  assert.deepEqual([draft.name, draft.start, draft.end], ["Sprint 2", "2026-12-14", "2026-12-27"]);
-  assert.equal(unfinishedInSprint(board, "s1").length, 1);
-  assert.equal(sprintProblem(board, { ...draft, name: "sprint 1" }), "Ya hay un sprint con ese nombre en este tablero.");
-  assert.equal(sprintProblem(board, draft), "");
-  const data = { boards: [board], sprints: board.sprints, activeSprintId: "s1", migrations: { globalSprints: true } };
-  const { sprint, moved } = createSprint(data, draft, { moveOpen: true });
-  assert.equal(moved, 1);
+  const data = { boards: [board], sprints: [{ id: "s1", name: "Semana 50 · 2026", start: "2026-12-07", end: "2026-12-13" }], activeSprintId: "s1", migrations: { globalSprints: true, weeklySprints: true } };
+  const draft = sprintDraft(data, "2026-12-10");
+  assert.deepEqual([draft.name, draft.start, draft.end], ["Semana 51 · 2026", "2026-12-14", "2026-12-20"]);
+  assert.equal(sprintProblem(data, { ...draft, start: "2026-12-07", end: "2026-12-13" }), "Esa semana ya tiene el sprint «Semana 50 · 2026».");
+  assert.equal(sprintProblem(data, draft), "");
+  const { sprint } = createSprint(data, draft);
+  assert.equal(board.tasks[0].sprintId, "s1", "no pasa antes de que empiece el nuevo sprint");
+  assert.equal(activeSprint(data)?.id, "s1");
+  shareSprints(data, "2026-12-15");
+  assert.equal(data.activeSprintId, sprint.id);
   assert.equal(board.tasks[0].sprintId, sprint.id);
   assert.equal(board.tasks[1].sprintId, "s1");
-  assert.equal(activeSprint(board).id, sprint.id);
-  assert.equal(activeSprint(data).id, sprint.id);
+  shareSprints(data, "2026-12-23");
+  assert.equal(data.activeSprintId, "");
+  assert.equal(board.tasks[0].sprintId, "", "sin sprint vigente queda «Sin sprint»");
+  assert.equal(unfinishedInSprint(board, "s1").length, 0);
 });
 
 test("sprints comunes a todos los tableros: unifica los de igual nombre", () => {
@@ -562,12 +569,13 @@ test("sprints comunes a todos los tableros: unifica los de igual nombre", () => 
       tasks: [{ id: "t2", title: "T2", stage: "todo", sprintId: "y1" }, { id: "t3", title: "T3", stage: "todo", sprintId: "y2" }] }
   ] };
   assert.equal(shareSprints(data, "2026-12-10"), true);
-  assert.deepEqual(data.sprints.map((sprint) => [sprint.id, sprint.start]), [["x1", "2026-12-01"], ["y2", "2026-12-10"]]);
-  assert.equal(data.activeSprintId, "x1");
-  assert.equal(data.boards[1].tasks[0].sprintId, "x1");
+  assert.deepEqual(data.sprints.map((sprint) => [sprint.id, sprint.name, sprint.start, sprint.end]),
+    [["x1", "Semana 49 · 2026", "2026-11-30", "2026-12-06"], ["y2", "Semana 50 · 2026", "2026-12-07", "2026-12-13"]]);
+  assert.equal(data.activeSprintId, "y2");
+  assert.equal(data.boards[0].tasks[0].sprintId, "y2", "la tarea pendiente del sprint cerrado pasa al vigente");
   assert.equal(data.boards[1].tasks[1].sprintId, "y2");
   assert.deepEqual(data.boards[1].sprints.map((sprint) => sprint.id), ["x1", "y2"]);
-  assert.equal(data.boards[1].activeSprintId, "x1");
+  assert.equal(data.boards[1].activeSprintId, "y2");
   const board = newBoard("Nuevo", "2026-12-10");
   data.boards.push(board);
   shareSprints(data, "2026-12-10");

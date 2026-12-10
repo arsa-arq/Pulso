@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
   <link rel="stylesheet" href="style.css?v=1275c6f408">
-  <script src="app.js?v=621deb91f5" defer></script>
+  <script src="app.js?v=6a17085d9c" defer></script>
 </head>
 <body>
   <header class="top">
@@ -115,9 +115,9 @@
           <details id="sprint-editor">
             <summary>Datos del sprint</summary>
             <div class="sprint-fields">
-              <label>Nombre del sprint<input name="name" maxlength="60" required></label>
-              <label>Desde<input name="start" type="date" required></label>
-              <label>Hasta<input name="end" type="date" required></label>
+              <label>Semana (elige un día)<input name="start" type="date" required></label>
+              <label>Nombre del sprint<input name="name" maxlength="60" readonly></label>
+              <label>Hasta<input name="end" type="date" readonly></label>
               <label>Meta de tareas<input name="goal" type="number" min="1" max="999999" step="1" placeholder="Opcional"></label>
               <button class="primary"><span class="icon" aria-hidden="true">✓</span>Guardar sprint</button>
             </div>
@@ -325,18 +325,17 @@
       </details>
       <details class="board-settings" data-settings="sprints">
         <summary>2. Sprints</summary>
-        <p class="field-hint">Los sprints son comunes a todos los tableros, incluidos los que crees después.</p>
+        <p class="field-hint">Los sprints son comunes a todos los tableros y duran una semana del calendario (según «La semana empieza el», en Calendario). Su nombre es el número de la semana. Un sprint es <strong>vigente</strong> solo entre sus fechas: cuando empieza, recibe las tareas no terminadas del sprint anterior; si no hay sprint vigente, esas tareas quedan «Sin sprint».</p>
         <ul id="sprint-admin-list" class="sprint-admin-list" aria-label="Sprints"></ul>
         <fieldset id="sprint-admin-form" class="sprint-admin-form">
           <legend id="sprint-admin-title">Nuevo sprint</legend>
           <div class="fields sprint-admin-fields">
-            <label>Nombre<input id="sprint-admin-name" maxlength="60"></label>
-            <label>Inicio<input id="sprint-admin-start" type="date"></label>
-            <label>Fin<input id="sprint-admin-end" type="date"></label>
+            <label>Semana (elige un día)<input id="sprint-admin-start" type="date"></label>
+            <label>Nombre<input id="sprint-admin-name" maxlength="60" readonly></label>
+            <label>Fin<input id="sprint-admin-end" type="date" readonly></label>
             <label>Meta de tareas<input id="sprint-admin-goal" type="number" min="1" max="999999" step="1" placeholder="Opcional"></label>
           </div>
-          <label class="quick-check" id="sprint-admin-move-row"><input type="checkbox" id="sprint-admin-move" checked> <span id="sprint-admin-move-text"></span></label>
-          <label class="quick-check" id="sprint-admin-activate-row"><input type="checkbox" id="sprint-admin-activate" checked> Dejarlo como sprint activo del tablero</label>
+          <p id="sprint-admin-move-text" class="field-hint"></p>
           <div class="sprint-admin-actions">
             <button type="button" id="sprint-admin-save" class="accent-button">＋ Crear sprint</button>
             <button type="button" id="sprint-admin-cancel" class="quiet" hidden>Cancelar edición</button>

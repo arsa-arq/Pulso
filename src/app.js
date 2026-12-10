@@ -3,8 +3,8 @@ import { get, element, button } from "./dom.js";
 import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, shiftDate, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
-  stageDelays, taskKind, kindLabels, storyPoints, moveTaskToBoard, taskOwners, setTaskOwners, ownerNames, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nextSprint, nameTaken, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
-  checklistProgress, cleanChecklist, shareOwners, managementReport, strategicReport, operationalReport, moveBoard, shareSprints, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf
+  stageDelays, taskKind, kindLabels, storyPoints, moveTaskToBoard, taskOwners, setTaskOwners, ownerNames, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nameTaken, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
+  checklistProgress, cleanChecklist, shareOwners, managementReport, strategicReport, operationalReport, moveBoard, shareSprints, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, weekFor, weekStartOf, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { iconGallery, iconBackgrounds, iconSvg, legacyIcons } from "./icons.js";
@@ -466,6 +466,12 @@ function renderSummary(activeBoard) {
 
 let dashboardPeriodKey;
 let draftingSprintFor;
+// Sprint que se está viendo en el dashboard (null = el vigente). No cambia el sprint vigente.
+let viewSprintId = null;
+function dashboardSprint(board) {
+  if (viewSprintId === null) return selectedSprint(board);
+  return board.sprints?.find((item) => item.id === viewSprintId);
+}
 let reportView = "kanban";
 
 function renderBoardBrief(board) {
@@ -516,10 +522,10 @@ function renderBoardBrief(board) {
 
 function renderDashboard(board) {
   renderBoardBrief(board);
-  const sprint = draftingSprintFor === board.id ? undefined : selectedSprint(board);
-  const period = sprint ?? { ...defaultPeriod(), name: "" };
-  get("sprint-picker").replaceChildren(new Option("Sin sprint seleccionado", ""), ...(board.sprints ?? [])
-    .map((item) => new Option(item.name, item.id, false, item.id === sprint?.id)));
+  const sprint = draftingSprintFor === board.id ? undefined : dashboardSprint(board);
+  const period = sprint ?? (draftingSprintFor === board.id ? sprintDraft(workspace, localDate(new Date())) : { ...defaultPeriod(), name: "" });
+  get("sprint-picker").replaceChildren(new Option("Todo el tablero (sin sprint)", ""), ...(board.sprints ?? [])
+    .map((item) => new Option(item.name + (item.id === board.activeSprintId ? " (vigente)" : ""), item.id, false, item.id === sprint?.id)));
   const periodKey = JSON.stringify([board.id, period, draftingSprintFor]);
   if (periodKey !== dashboardPeriodKey) {
     for (const key of ["name", "start", "end", "goal"]) dashboardForm.elements[key].value = period[key];
@@ -1353,7 +1359,7 @@ function closeQuickCreate() {
 const quickCreateFields = {
   stage: { title: "Nuevo estado", fields: [["name", "Nombre del estado", "text", 40], ["complete", "Cuenta como tarea hecha", "checkbox"]] },
   owner: { title: "Nuevo responsable", fields: [["name", "Nombre", "text", 60], ["email", "Correo electrónico (opcional)", "email", 254], ["color", "Color", "color"]] },
-  sprint: { title: "Nuevo sprint", fields: [["name", "Nombre", "text", 60], ["start", "Desde", "date"], ["end", "Hasta", "date"]] },
+  sprint: { title: "Nuevo sprint (una semana)", fields: [["start", "Semana que incluye el día", "date"], ["name", "Nombre", "text", 60], ["end", "Hasta", "date"]] },
   priority: { title: "Nueva prioridad", fields: [["name", "Nombre de la prioridad", "text", 30]] }
 };
 
@@ -1369,7 +1375,7 @@ function openQuickCreate(trigger) {
   panel.setAttribute("aria-label", config.title);
   panel.append(element("strong", "", config.title));
   const inputs = {};
-  const suggestion = kind === "sprint" ? nextSprint(board, localDate(new Date())) : {};
+  const suggestion = kind === "sprint" ? sprintDraft(workspace, localDate(new Date())) : {};
   for (const [key, label, type, length] of config.fields) {
     const field = element("label", type === "checkbox" ? "quick-check" : "", label);
     const input = element("input");
@@ -1378,6 +1384,17 @@ function openQuickCreate(trigger) {
     if (type === "color") input.value = ownerColors[(board.owners?.length ?? 0) % ownerColors.length];
     if (suggestion[key]) input.value = suggestion[key];
     inputs[key] = input;
+    // Sprints semanales: nombre y fin salen de la semana elegida.
+    if (kind === "sprint" && key !== "start") input.readOnly = true;
+    if (kind === "sprint" && key === "start") {
+      input.addEventListener("change", () => {
+        if (!input.value) return;
+        const week = weekFor(input.value, weekStartOf(workspace));
+        input.value = week.start;
+        inputs.name.value = week.name;
+        inputs.end.value = week.end;
+      });
+    }
     if (type === "checkbox") field.prepend(input);
     else field.append(input);
     panel.append(field);
@@ -1409,6 +1426,18 @@ function openQuickCreate(trigger) {
 }
 
 function quickCreate(kind, inputs, error, trigger) {
+  if (kind === "sprint" && inputs.start.value) {
+    const week = weekFor(inputs.start.value, weekStartOf(workspace));
+    Object.assign(inputs.start, { value: week.start });
+    inputs.name.value = week.name;
+    inputs.end.value = week.end;
+    const problem = sprintProblem(workspace, week);
+    if (problem) {
+      error.textContent = problem;
+      inputs.start.focus();
+      return;
+    }
+  }
   const name = inputs.name.value.trim();
   const boardId = editingTask.boardId;
   const board = workspace.boards.find((item) => item.id === boardId);
@@ -1421,7 +1450,7 @@ function quickCreate(kind, inputs, error, trigger) {
   const existing = {
     stage: boardStages(board).map((item) => item.name),
     owner: (board.owners ?? []).map((item) => item.name),
-    sprint: (board.sprints ?? []).map((item) => item.name),
+    sprint: (workspace.sprints ?? []).map((item) => item.name),
     priority: boardPriorities(board)
   }[kind];
   if (nameTaken(existing, name)) {
@@ -2014,13 +2043,15 @@ dashboardForm.addEventListener("submit", (event) => {
     error.textContent = "La fecha final debe ser igual o posterior a la fecha inicial.";
     return;
   }
-  period.name = period.name.trim();
-  if (!period.name) {
-    error.textContent = "Escribe un nombre para el sprint.";
+  const board = currentBoard();
+  const id = draftingSprintFor === board.id ? crypto.randomUUID() : dashboardSprint(board)?.id || crypto.randomUUID();
+  // Sprints semanales: la semana del día de inicio define nombre, inicio y fin.
+  Object.assign(period, weekFor(period.start, weekStartOf(workspace)));
+  const problem = sprintProblem(workspace, period, id);
+  if (problem) {
+    error.textContent = problem;
     return;
   }
-  const board = currentBoard();
-  const id = draftingSprintFor === board.id ? crypto.randomUUID() : board.activeSprintId || crypto.randomUUID();
   if (!commit((next) => {
     // Los sprints son comunes a todos los tableros.
     next.sprints ??= [];
@@ -2028,12 +2059,12 @@ dashboardForm.addEventListener("submit", (event) => {
     const sprint = { ...period, id };
     if (index < 0) next.sprints.push(sprint);
     else next.sprints[index] = sprint;
-    next.activeSprintId = id;
   })) {
     error.textContent = get("status").textContent;
     return;
   }
   draftingSprintFor = undefined;
+  viewSprintId = id;
   get("sprint-editor").open = false;
   renderDashboard(currentBoard());
 });
@@ -2042,13 +2073,11 @@ get("new-sprint").addEventListener("click", () => {
   dashboardPeriodKey = undefined;
   get("sprint-editor").open = true;
   renderDashboard(currentBoard());
-  dashboardForm.elements.name.focus();
+  dashboardForm.elements.start.focus();
 });
 get("sprint-picker").addEventListener("change", (event) => {
-  const id = event.target.value;
-  if (commit((next) => { next.activeSprintId = id; })) {
-    draftingSprintFor = undefined;
-  }
+  viewSprintId = event.target.value;
+  draftingSprintFor = undefined;
   renderDashboard(currentBoard());
 });
 get("report-views").addEventListener("click", (event) => {
@@ -2766,7 +2795,7 @@ function renderSprintAdmin(resetFields = false) {
   const rows = sprints.map((sprint) => {
     const row = element("li", "sprint-admin-item" + (sprint.id === sprintAdminEditing ? " editing" : ""));
     const { total, done } = sprintTasks(sprint.id);
-    const state = sprint.id === workspace.activeSprintId ? ["active", "● Activo"] : sprint.end < today ? ["closed", "Cerrado"] : sprint.start > today ? ["next", "Próximo"] : ["open", "En curso"];
+    const state = sprint.id === workspace.activeSprintId ? ["active", "● Vigente"] : sprint.end < today ? ["closed", "Cerrado"] : sprint.start > today ? ["next", "Próximo"] : ["open", "En curso"];
     const actions = element("div", "sprint-admin-row-actions");
     const edit = button("quiet", "Editar", () => {
       sprintAdminEditing = sprint.id;
@@ -2776,17 +2805,6 @@ function renderSprintAdmin(resetFields = false) {
     });
     edit.setAttribute("aria-label", `Editar ${sprint.name}`);
     actions.append(edit);
-    if (sprint.id !== workspace.activeSprintId) {
-      const activate = button("quiet", "Activar", () => {
-        if (commit((next) => { next.activeSprintId = sprint.id; })) {
-          sprintField("status").textContent = `«${sprint.name}» es ahora el sprint activo de todos los tableros.`;
-          render();
-          renderSprintAdmin();
-        }
-      });
-      activate.setAttribute("aria-label", `Activar ${sprint.name}`);
-      actions.append(activate);
-    }
     const info = element("div", "sprint-admin-info");
     info.append(element("strong", "", sprint.name), element("span", "sprint-state " + state[0], state[1]),
       element("small", "", `${sprintRange(sprint)} · ${done}/${total} tareas terminadas`));
@@ -2802,12 +2820,18 @@ function renderSprintAdmin(resetFields = false) {
   sprintField("save").textContent = editing ? "✓ Guardar cambios" : "＋ Crear sprint";
   sprintField("cancel").hidden = !editing;
   const open = active ? workspace.boards.reduce((sum, board) => sum + unfinishedInSprint(board, active.id).length, 0) : 0;
-  sprintField("move-row").hidden = Boolean(editing) || !active || !open;
-  sprintField("move-text").textContent = active ? `Pasar al nuevo sprint ${open === 1 ? "la tarea no terminada" : `las ${open} tareas no terminadas`} de «${active.name}» (todos los tableros)` : "";
-  sprintField("activate-row").hidden = Boolean(editing);
+  sprintField("move-text").hidden = Boolean(editing);
+  sprintField("move-text").textContent = active
+    ? `Vigente: «${active.name}» (${sprintRange(active)}), con ${open === 1 ? "1 tarea no terminada" : `${open} tareas no terminadas`}. Pasarán al sprint siguiente cuando este empiece; si no hay sprint vigente al terminar, quedarán «Sin sprint».`
+    : "No hay sprint vigente hoy: las tareas no terminadas de sprints cerrados están «Sin sprint».";
 }
 function saveSprintAdmin() {
-  const fields = { name: sprintField("name").value.trim(), start: sprintField("start").value, end: sprintField("end").value, goal: sprintField("goal").value };
+  if (!sprintField("start").value) {
+    sprintField("status").textContent = "Elige un día de la semana del sprint.";
+    return;
+  }
+  const fields = { ...weekFor(sprintField("start").value, weekStartOf(workspace)), goal: sprintField("goal").value };
+  fillSprintFields(fields);
   const problem = sprintProblem(workspace, fields, sprintAdminEditing);
   const status = sprintField("status");
   if (problem) {
@@ -2816,15 +2840,13 @@ function saveSprintAdmin() {
   }
   let message = "";
   const editingId = sprintAdminEditing;
-  const moveOpen = sprintField("move").checked && !sprintField("move-row").hidden;
-  const activate = sprintField("activate").checked;
   const ok = commit((next) => {
     if (editingId) {
       Object.assign(next.sprints.find((item) => item.id === editingId), fields);
       message = `Se guardaron los cambios de «${fields.name}» en todos los tableros.`;
     } else {
-      const { moved } = createSprint(next, fields, { moveOpen, activate });
-      message = `Se creó «${fields.name}» (${sprintRange(fields)}) para todos los tableros${activate ? ", como sprint activo" : ""}.` + (moved ? ` ${moved === 1 ? "Se pasó 1 tarea no terminada" : `Se pasaron ${moved} tareas no terminadas`} al nuevo sprint.` : "");
+      createSprint(next, fields);
+      message = `Se creó «${fields.name}» (${sprintRange(fields)}) para todos los tableros.`;
     }
   });
   if (!ok) {
@@ -2837,6 +2859,27 @@ function saveSprintAdmin() {
   status.textContent = message;
 }
 sprintField("save").addEventListener("click", saveSprintAdmin);
+sprintField("start").addEventListener("change", () => {
+  if (sprintField("start").value) fillSprintFields({ ...weekFor(sprintField("start").value, weekStartOf(workspace)), goal: sprintField("goal").value });
+});
+dashboardForm.elements.start.addEventListener("change", () => {
+  const value = dashboardForm.elements.start.value;
+  if (!value) return;
+  const week = weekFor(value, weekStartOf(workspace));
+  for (const key of ["name", "start", "end"]) dashboardForm.elements[key].value = week[key];
+});
+// Al cambiar el día (Pulso abierto de un día para otro), se actualiza el sprint vigente y se pasan las tareas pendientes.
+let sprintDay0 = localDate(new Date());
+function checkSprintDay() {
+  const today = localDate(new Date());
+  if (today === sprintDay0 || !dataReady()) return;
+  sprintDay0 = today;
+  if (commit(() => {})) render();
+}
+window.setInterval(checkSprintDay, 60000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) checkSprintDay();
+});
 sprintField("cancel").addEventListener("click", () => {
   sprintAdminEditing = "";
   sprintField("status").textContent = "";

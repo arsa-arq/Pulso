@@ -626,7 +626,7 @@ const fullDate = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "shor
 const asDate = (value) => new Date(value + "T00:00:00");
 
 let ganttCalendar = null;
-const weekStartOf = () => Number(ganttCalendar?.weekStart ?? 1);
+const ganttWeekStart = () => Number(ganttCalendar?.weekStart ?? 1);
 function ganttSegments(origin, days, unit) {
   const segments = [];
   let current;
@@ -638,7 +638,7 @@ function ganttSegments(origin, days, unit) {
       key = offset;
       label = String(date.getDate());
     } else if (unit === "week") {
-      const monday = shiftDate(origin, offset - (date.getDay() - weekStartOf() + 7) % 7);
+      const monday = shiftDate(origin, offset - (date.getDay() - ganttWeekStart() + 7) % 7);
       key = monday;
       label = shortDate.format(asDate(monday)).replace(".", "");
     } else if (unit === "month") {
@@ -773,7 +773,7 @@ export function renderGantt(board, { openTask, reschedule, calendar }) {
   first = shiftDate(first, ganttView.zoom === "day" ? -3 : -7);
   last = shiftDate(last, ganttView.zoom === "day" ? 10 : ganttView.zoom === "week" ? 21 : 45);
   const firstDate = asDate(first);
-  if (ganttView.zoom === "day" || ganttView.zoom === "week") first = shiftDate(first, -((firstDate.getDay() - weekStartOf() + 7) % 7));
+  if (ganttView.zoom === "day" || ganttView.zoom === "week") first = shiftDate(first, -((firstDate.getDay() - ganttWeekStart() + 7) % 7));
   else first = localDate(new Date(firstDate.getFullYear(), ganttView.zoom === "quarter" ? Math.floor(firstDate.getMonth() / 3) * 3 : firstDate.getMonth(), 1));
   const dayWidth = zoom.width;
   const leftRem = matchMedia("(max-width: 540px)").matches ? 10.5 : matchMedia("(max-width: 900px)").matches ? 15
