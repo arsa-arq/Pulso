@@ -596,7 +596,6 @@ function setSidebar(open) {
     get("sidebar").inert = !open;
   } else {
     document.body.classList.toggle("sidebar-collapsed", !open);
-    localStorage.setItem("pulso.sidebar", open ? "open" : "closed");
     get("sidebar").inert = false;
   }
   get("menu-toggle").setAttribute("aria-expanded", String(open));
@@ -1590,8 +1589,9 @@ document.addEventListener("keydown", (event) => {
 new ResizeObserver(([entry]) => {
   document.documentElement.style.setProperty("--top-height", Math.round(entry.borderBoxSize?.[0]?.blockSize ?? entry.target.offsetHeight) + "px");
 }).observe(document.querySelector("header.top"));
-narrowScreen.addEventListener("change", () => setSidebar(!narrowScreen.matches && localStorage.getItem("pulso.sidebar") !== "closed"));
-setSidebar(!narrowScreen.matches && localStorage.getItem("pulso.sidebar") !== "closed");
+// En escritorio el menú de tableros queda siempre visible; el botón ☰ solo existe en pantallas estrechas.
+narrowScreen.addEventListener("change", () => setSidebar(!narrowScreen.matches));
+setSidebar(!narrowScreen.matches);
 get("configure-board").addEventListener("click", () => {
   closeSidebarOnPhone();
   openBoard(true);
