@@ -3076,23 +3076,6 @@ channel?.addEventListener("message", (event) => {
   observeHistory(workspace, new Date().toISOString());
   render();
 });
-let installPrompt;
-window.addEventListener("beforeinstallprompt", (event) => {
-  event.preventDefault();
-  installPrompt = event;
-  get("install").hidden = false;
-});
-window.addEventListener("appinstalled", () => {
-  installPrompt = null;
-  get("install").hidden = true;
-});
-get("install").addEventListener("click", async () => {
-  if (!installPrompt) return;
-  installPrompt.prompt();
-  await installPrompt.userChoice;
-  installPrompt = null;
-  get("install").hidden = true;
-});
 // Etapa local: sin service worker. Se elimina cualquiera que haya quedado registrado de una prueba anterior.
 navigator.serviceWorker?.getRegistrations?.().then((registrations) => {
   for (const registration of registrations) registration.unregister();

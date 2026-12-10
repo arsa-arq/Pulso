@@ -639,3 +639,13 @@ main{padding-block:.5rem}
   .sidebar{top:var(--top-height,52px);height:calc(100vh - var(--top-height,52px))}
 }
 .sidebar-actions button{justify-content:flex-start;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Menú lateral desplegado en verde claro */
+.sidebar{--side-bg:#e8f5ee;--side-line:#c7e3d3;--side-hover:#d5ecdf;background:var(--side-bg);border-right-color:var(--side-line)}
+.sidebar .sidebar-actions{border-top-color:var(--side-line)}
+.sidebar .sidebar-sep{border-top-color:var(--side-line)}
+.sidebar .board-tree summary:hover,.sidebar .tree-task:hover,#sidebar-collapse:hover{background:var(--side-hover)}
+.sidebar .sidebar-actions .quiet{background:#f6fbf8;border-color:var(--side-line);color:#1d4d3c}
+.sidebar .sidebar-actions .quiet:hover{background:var(--side-hover);filter:none}
+.sidebar .tree-board>summary[aria-current]{background:#cfe9da;color:#123f30;box-shadow:inset 3px 0 #177a69}
+.sidebar #sidebar-collapse{color:#1d4d3c}
+.sidebar .sidebar-actions .board-icon-plus{background:#f6fbf8;color:#1d4d3c}

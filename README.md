@@ -54,7 +54,7 @@ Los datos se guardan en el perfil del navegador, en IndexedDB. La primera vez qu
 
 Al crear un tablero se indica su **periodo de vida** (inicio y fin); en los tableros existentes se define en **Configurar tablero › General**. Bajo el nombre del tablero se ve el periodo, los días que quedan y el porcentaje transcurrido. En el editor de tareas, junto al vencimiento, Pulso indica la **vida remanente**: los días que le quedan al tablero después del vencimiento de la tarea (o cuántos días se pasa del fin). La tarjeta lo muestra con «⏳ 30 d» (en rojo si vence después del fin del tablero), y el informe gerencial incluye la vida de cada proyecto.
 
-El botón **«** de la cabecera del menú lateral lo oculta y deja una barra de iconos verde oscuro con los tableros (por sus iniciales), Nuevo tablero, Configurar tablero, Informes, Descargar copia e Importar copia; **»** lo vuelve a mostrar. Pulso recuerda la preferencia. La interfaz usa fuentes y controles compactos en el computador para dejar más área de trabajo; en el teléfono los controles conservan su tamaño táctil.
+El menú lateral desplegado usa un fondo verde claro. El botón **«** de su cabecera lo oculta y deja una barra de iconos verde oscuro con los tableros (por sus iniciales), Nuevo tablero, Configurar tablero, Informes, Descargar copia e Importar copia; **»** lo vuelve a mostrar. Pulso recuerda la preferencia. La interfaz usa fuentes y controles compactos en el computador para dejar más área de trabajo; en el teléfono los controles conservan su tamaño táctil.
 
 ### Informes
 
