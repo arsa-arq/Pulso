@@ -92,41 +92,57 @@
       <div id="columns"></div>
     </div>
     <details id="dashboard" class="summary dashboard">
-      <summary id="dashboard-heading"><span class="icon icon-board" aria-hidden="true"></span>Dashboard del tablero activo</summary>
-      <a id="back-to-board" class="kanban-link" href="#board-title">Ir al tablero de tareas</a>
-      <form id="dashboard-form">
-        <label>Sprint<select id="sprint-picker"></select></label>
-        <button type="button" class="quiet" id="new-sprint"><span class="icon icon-plus" aria-hidden="true"></span>Nuevo sprint</button>
-        <details id="sprint-editor">
-          <summary>Datos del sprint</summary>
-          <div class="sprint-fields">
-            <label>Nombre del sprint<input name="name" maxlength="60" required></label>
-            <label>Desde<input name="start" type="date" required></label>
-            <label>Hasta<input name="end" type="date" required></label>
-            <label>Meta de tareas<input name="goal" type="number" min="1" max="999999" step="1" placeholder="Opcional"></label>
-            <button class="primary"><span class="icon" aria-hidden="true">✓</span>Guardar sprint</button>
-          </div>
-        </details>
-      </form>
-      <nav id="report-views" aria-label="Vistas del dashboard">
-        <button type="button" data-view="kanban" aria-pressed="true"><span class="icon icon-board" aria-hidden="true"></span>Scrum / Kanban</button>
+      <summary id="dashboard-heading"><span class="icon icon-chart" aria-hidden="true"></span>Dashboard · <span id="dashboard-board"></span></summary>
+      <div class="dash-head">
+        <div class="dash-title">
+          <p id="dashboard-scope" class="dash-scope"></p>
+          <a id="back-to-board" class="kanban-link" href="#board-title">← Ir al tablero de tareas</a>
+        </div>
+        <form id="dashboard-form">
+          <label>Sprint<select id="sprint-picker"></select></label>
+          <button type="button" class="quiet" id="new-sprint"><span class="icon icon-plus" aria-hidden="true"></span>Nuevo sprint</button>
+          <details id="sprint-editor">
+            <summary>Datos del sprint</summary>
+            <div class="sprint-fields">
+              <label>Nombre del sprint<input name="name" maxlength="60" required></label>
+              <label>Desde<input name="start" type="date" required></label>
+              <label>Hasta<input name="end" type="date" required></label>
+              <label>Meta de tareas<input name="goal" type="number" min="1" max="999999" step="1" placeholder="Opcional"></label>
+              <button class="primary"><span class="icon" aria-hidden="true">✓</span>Guardar sprint</button>
+            </div>
+          </details>
+        </form>
+      </div>
+      <dl id="dashboard-kpis" class="kpis" aria-label="Indicadores del alcance seleccionado"></dl>
+      <nav id="report-views" class="segmented" aria-label="Vistas del dashboard">
+        <button type="button" data-view="kanban" aria-pressed="true"><span class="icon icon-board" aria-hidden="true"></span>Resumen</button>
+        <button type="button" data-view="gantt" aria-pressed="false"><span class="icon icon-roadmap" aria-hidden="true"></span>Gantt</button>
         <button type="button" data-view="burndown" aria-pressed="false"><span class="icon icon-trend icon-down" aria-hidden="true"></span>Burndown</button>
         <button type="button" data-view="burnup" aria-pressed="false"><span class="icon icon-trend" aria-hidden="true"></span>Burnup</button>
-        <button type="button" data-view="cfd" aria-pressed="false"><span class="icon icon-chart" aria-hidden="true"></span>Flujo acumulado (CFD)</button>
+        <button type="button" data-view="cfd" aria-pressed="false"><span class="icon icon-chart" aria-hidden="true"></span>Flujo acumulado</button>
         <button type="button" data-view="roadmap" aria-pressed="false"><span class="icon icon-roadmap" aria-hidden="true"></span>Roadmap</button>
-        <button type="button" data-view="gantt" aria-pressed="false"><span class="icon icon-roadmap" aria-hidden="true"></span>Gantt</button>
       </nav>
-      <div id="report-content"></div>
-      <div id="dashboard-overview">
-      <dl id="dashboard-metrics" aria-label="Resultados del periodo"></dl>
-      <details class="delay-details">
-        <summary><span class="icon" aria-hidden="true">!</span>Atrasos actuales por estado</summary>
-        <table aria-label="Atrasos actuales por estado">
-          <thead><tr><th scope="col">Estado</th><th scope="col">Activas</th><th scope="col">Vencidas</th><th scope="col">Tiempo medio</th></tr></thead>
-          <tbody id="dashboard-delays"></tbody>
-        </table>
-      </details>
-      <p id="dashboard-note"></p>
+      <div id="report-content" class="dash-panel"></div>
+      <div id="dashboard-overview" class="dash-panel dash-overview">
+        <section class="dash-card">
+          <h3>Periodo</h3>
+          <dl id="dashboard-metrics" aria-label="Resultados del periodo"></dl>
+          <p id="dashboard-note"></p>
+        </section>
+        <section class="dash-card">
+          <h3>Carga por responsable</h3>
+          <table aria-label="Carga por responsable">
+            <thead><tr><th scope="col">Responsable</th><th scope="col">Activas</th><th scope="col">Vencidas</th><th scope="col">Terminadas</th></tr></thead>
+            <tbody id="dashboard-owners"></tbody>
+          </table>
+        </section>
+        <section class="dash-card dash-wide">
+          <h3>Atrasos actuales por estado</h3>
+          <table aria-label="Atrasos actuales por estado">
+            <thead><tr><th scope="col">Estado</th><th scope="col">Activas</th><th scope="col">Vencidas</th><th scope="col">Tiempo medio en el estado</th></tr></thead>
+            <tbody id="dashboard-delays"></tbody>
+          </table>
+        </section>
       </div>
       <p id="dashboard-error" role="alert"></p>
     </details>

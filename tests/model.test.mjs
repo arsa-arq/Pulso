@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  defaultStages, ganttPeriods, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
-  prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
+  defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
+  prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -112,13 +112,6 @@ test("prepareWorkspace no informa cambios en datos ya preparados", () => {
   assert.equal(prepareWorkspace(data, at(2)), false);
 });
 
-test("ganttPeriods genera meses y trimestres completos", () => {
-  const months = ganttPeriods(Date.UTC(2026, 0, 15), Date.UTC(2026, 2, 3), "month");
-  assert.equal(months.length, 3);
-  assert.equal(new Date(months[0].start).getUTCDate(), 1);
-  assert.equal(ganttPeriods(Date.UTC(2026, 1, 1), Date.UTC(2026, 4, 1), "quarter").map((p) => p.label).join(" | "), "T1 · 2026 | T2 · 2026");
-});
-
 test("normalize ignora mayúsculas y tildes", () => {
   assert.equal(normalize("Épica Única"), "epica unica");
 });
@@ -176,4 +169,34 @@ test("matchesFilters combina búsqueda, responsable, prioridad y atención", () 
 test("initials toma las iniciales del responsable", () => {
   assert.equal(initials("Ana María Pérez"), "AP");
   assert.equal(initials("carlos"), "CA");
+});
+
+test("taskStatus prioriza terminada, bloqueada y vencida", () => {
+  assert.equal(taskStatus({ blocked: "x", due: "2026-01-01" }, { complete: true }, "2026-03-05"), "done");
+  assert.equal(taskStatus({ blocked: "x", due: "2026-01-01" }, {}, "2026-03-05"), "blocked");
+  assert.equal(taskStatus({ due: "2026-01-01" }, {}, "2026-03-05"), "late");
+  assert.equal(taskStatus({}, {}, "2026-03-05"), "open");
+});
+
+test("taskProgress estima el avance por la posición del estado", () => {
+  assert.equal(taskProgress(defaultStages[0], defaultStages), 0);
+  assert.equal(taskProgress(defaultStages[1], defaultStages), 50);
+  assert.equal(taskProgress(defaultStages[2], defaultStages), 100);
+});
+
+test("dashboardSummary resume tareas, puntos y carga por responsable", () => {
+  const board = { tasks: [
+    { stage: "done", points: "3", owner: "Ana" },
+    { stage: "todo", points: "2", owner: "ana", due: "2026-03-01" },
+    { stage: "doing", blocked: "x" }
+  ] };
+  const summary = dashboardSummary(board, null, "2026-03-05");
+  assert.deepEqual([summary.total, summary.done, summary.late, summary.blocked, summary.points, summary.pointsDone, summary.percent], [3, 1, 1, 1, 5, 3, 33]);
+  assert.deepEqual(summary.owners.get("ana"), { name: "Ana", active: 1, late: 1, done: 1 });
+});
+
+test("shiftDate y daysBetween operan por días calendario", () => {
+  assert.equal(shiftDate("2026-02-27", 3), "2026-03-02");
+  assert.equal(daysBetween("2026-02-27", "2026-03-02"), 3);
+  assert.equal(daysBetween("2026-03-28", "2026-03-30"), 2);
 });

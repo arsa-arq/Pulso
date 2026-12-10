@@ -216,38 +216,6 @@ function sprintTimeline(board, sprint, now = Date.now()) {
   return { states, days, initialRemaining, observed };
 }
 
-function ganttPeriods(first, last, scale) {
-  const cursor = new Date(first);
-  if (scale === "week") {
-    cursor.setUTCDate(cursor.getUTCDate() - (cursor.getUTCDay() + 6) % 7);
-  } else if (scale !== "day") {
-    const months = scale === "year" ? 12 : scale === "quarter" ? 3 : 1;
-    cursor.setUTCDate(1);
-    cursor.setUTCMonth(Math.floor(cursor.getUTCMonth() / months) * months);
-  }
-  const periods = [];
-  const monthLabel = new Intl.DateTimeFormat("es-CO", { month: "short", year: "numeric", timeZone: "UTC" });
-  const weekLabel = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  while (cursor.getTime() <= last) {
-    const start = cursor.getTime();
-    const month = cursor.getUTCMonth();
-    const year = cursor.getUTCFullYear();
-    let label;
-    if (scale === "day") {
-      label = String(cursor.getUTCDate()).padStart(2, "0");
-      cursor.setUTCDate(cursor.getUTCDate() + 1);
-    } else if (scale === "week") {
-      label = weekLabel.format(cursor);
-      cursor.setUTCDate(cursor.getUTCDate() + 7);
-    } else {
-      label = scale === "year" ? String(year) : scale === "quarter" ? `T${Math.floor(month / 3) + 1} · ${year}` : monthLabel.format(cursor);
-      cursor.setUTCMonth(month + (scale === "year" ? 12 : scale === "quarter" ? 3 : 1));
-    }
-    periods.push({ start, end: cursor.getTime(), label });
-  }
-  return periods;
-}
-
 function periodMetrics(tasks, period) {
   const start = new Date(period.start + "T00:00:00");
   const end = new Date(period.end + "T00:00:00");
@@ -343,6 +311,58 @@ function matchesFilters(task, stage, filters, today) {
 function initials(name) {
   const words = name.trim().split(/\s+/).filter(Boolean);
   return (words.length > 1 ? words[0][0] + words.at(-1)[0] : (words[0] ?? "?").slice(0, 2)).toUpperCase();
+}
+
+function taskStatus(task, stage, today) {
+  if (stage?.complete) return "done";
+  if (task.blocked) return "blocked";
+  if (task.due && task.due < today) return "late";
+  return "open";
+}
+
+const statusLabels = { open: "En plazo", done: "Terminada", blocked: "Bloqueada", late: "Vencida" };
+
+function taskProgress(stage, stages) {
+  if (!stage) return 0;
+  if (stage.complete) return 100;
+  const open = stages.filter((item) => !item.complete);
+  const index = open.findIndex((item) => item.id === stage.id);
+  return open.length > 1 ? Math.round(index / open.length * 100) : 0;
+}
+
+function dashboardSummary(board, sprint, today) {
+  const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+  const tasks = sprint ? board.tasks.filter((task) => task.sprintId === sprint.id) : board.tasks;
+  const summary = { total: tasks.length, done: 0, late: 0, blocked: 0, points: 0, pointsDone: 0, owners: new Map() };
+  for (const task of tasks) {
+    const status = taskStatus(task, stages.get(task.stage), today);
+    const points = Number(task.points) || 0;
+    summary.points += points;
+    if (status === "done") {
+      summary.done++;
+      summary.pointsDone += points;
+    }
+    if (status === "late") summary.late++;
+    if (status === "blocked") summary.blocked++;
+    const name = task.owner || "Sin responsable";
+    const owner = summary.owners.get(normalize(name)) ?? { name, active: 0, late: 0, done: 0 };
+    if (status === "done") owner.done++;
+    else owner.active++;
+    if (status === "late") owner.late++;
+    summary.owners.set(normalize(name), owner);
+  }
+  summary.percent = summary.total ? Math.round(summary.done / summary.total * 100) : 0;
+  return summary;
+}
+
+function shiftDate(value, days) {
+  const date = new Date(value + "T00:00:00");
+  date.setDate(date.getDate() + days);
+  return localDate(date);
+}
+
+function daysBetween(start, end) {
+  return Math.round((Date.parse(end + "T00:00:00Z") - Date.parse(start + "T00:00:00Z")) / 86400000);
 }
 
 // ---- src/storage.js ----
@@ -548,175 +568,361 @@ function renderRoadmap(board) {
   panel.append(timeline);
 }
 
-const ganttScales = new Map([["week", "Semana"], ["month", "Mes"], ["quarter", "Trimestre"], ["year", "Año"]]);
+const ganttZooms = new Map([
+  ["day", { label: "Día", width: 34, tiers: ["month", "day"] }],
+  ["week", { label: "Semana", width: 16, tiers: ["month", "week"] }],
+  ["month", { label: "Mes", width: 5, tiers: ["year", "month"] }],
+  ["quarter", { label: "Trimestre", width: 2, tiers: ["year", "quarter"] }]
+]);
+const ganttGroups = new Map([["owner", "Responsable"], ["epic", "Épica o entrega"], ["stage", "Estado"], ["none", "Sin agrupar"]]);
+let ganttView = { boardId: "", zoom: "week", group: "owner", owner: "", completed: true, scroll: null };
+const monthName = new Intl.DateTimeFormat("es-CO", { month: "short" });
+const shortDateFormat = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short" });
+const shortDate = { format: (date) => shortDateFormat.format(date).replace(" de ", " ").replace(".", "") };
+const fullDate = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", year: "numeric" });
+const asDate = (value) => new Date(value + "T00:00:00");
 
-let ganttScale = "month";
+function ganttSegments(origin, days, unit) {
+  const segments = [];
+  let current;
+  for (let offset = 0; offset < days; offset++) {
+    const date = asDate(shiftDate(origin, offset));
+    let key;
+    let label;
+    if (unit === "day") {
+      key = offset;
+      label = String(date.getDate());
+    } else if (unit === "week") {
+      const monday = shiftDate(origin, offset - (date.getDay() + 6) % 7);
+      key = monday;
+      label = shortDate.format(asDate(monday)).replace(".", "");
+    } else if (unit === "month") {
+      key = `${date.getFullYear()}-${date.getMonth()}`;
+      label = monthName.format(date).replace(".", "");
+    } else if (unit === "quarter") {
+      key = `${date.getFullYear()}-${Math.floor(date.getMonth() / 3)}`;
+      label = `T${Math.floor(date.getMonth() / 3) + 1}`;
+    } else {
+      key = date.getFullYear();
+      label = String(key);
+    }
+    if (current?.key === key) current.length++;
+    else {
+      current = { key, label, start: offset, length: 1, weekend: unit === "day" && (date.getDay() === 0 || date.getDay() === 6) };
+      segments.push(current);
+    }
+  }
+  if (unit === "month") {
+    for (const segment of segments) segment.label += " " + String(segment.key).split("-")[0];
+  }
+  return segments;
+}
 
-let ganttOptions = { boardId: "", owner: "", completed: true, today: true };
+function ganttLegend() {
+  const legend = element("ul", "chart-legend gx-legend");
+  for (const [status, label] of Object.entries(statusLabels)) {
+    const item = element("li", "", label);
+    const swatch = element("span", `chart-swatch gx-swatch gx-${status}`);
+    item.prepend(swatch);
+    legend.append(item);
+  }
+  const milestone = element("li", "", "Hito (solo vencimiento)");
+  milestone.prepend(element("span", "gx-milestone-swatch"));
+  legend.append(milestone);
+  return legend;
+}
 
-function renderGantt(board, openTask) {
+function renderGantt(board, { openTask, reschedule }) {
   const panel = get("report-content");
-  if (ganttOptions.boardId !== board.id) {
-    ganttOptions = { boardId: board.id, owner: "", completed: true, today: true };
-  }
-  const toolbar = element("div", "gantt-tools");
-  const refresh = (id) => {
+  if (ganttView.boardId !== board.id) ganttView = { ...ganttView, boardId: board.id, owner: "", scroll: null };
+  const zoom = ganttZooms.get(ganttView.zoom);
+  const refresh = (focusSelector) => {
+    const scroller = panel.querySelector(".gx-scroll");
+    if (scroller) ganttView.scroll = scroller.scrollLeft;
     panel.replaceChildren();
-    renderGantt(board, openTask);
-    get(id).focus();
+    renderGantt(board, { openTask, reschedule });
+    if (focusSelector) panel.querySelector(focusSelector)?.focus();
   };
-  const fields = element("label", "gantt-scale", "Escala");
-  const picker = element("select");
-  picker.id = "gantt-scale";
-  picker.append(...Array.from(ganttScales, ([value, label]) => new Option(label, value, false, value === ganttScale)));
-  picker.addEventListener("change", () => {
-    ganttScale = picker.value;
-    refresh("gantt-scale");
-  });
-  fields.append(picker);
-  toolbar.append(fields);
-  if (!board.tasks.length) {
-    panel.append(toolbar, element("p", "chart-note", "El tablero aún no tiene tareas."));
-    return;
+
+  const toolbar = element("div", "gx-toolbar");
+  const zooms = element("div", "gx-zoom");
+  zooms.setAttribute("role", "group");
+  zooms.setAttribute("aria-label", "Escala de tiempo");
+  for (const [key, item] of ganttZooms) {
+    const option = button("", item.label, () => {
+      ganttView.zoom = key;
+      ganttView.scroll = null;
+      refresh(`.gx-zoom [data-zoom="${key}"]`);
+    });
+    option.dataset.zoom = key;
+    option.setAttribute("aria-pressed", String(key === ganttView.zoom));
+    zooms.append(option);
   }
-  const day = 86400000;
-  const dateLabel = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  const groups = new Map();
-  const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+  const groupLabel = element("label", "gx-field", "Agrupar por");
+  const groupPicker = element("select");
+  groupPicker.id = "gantt-group";
+  groupPicker.append(...Array.from(ganttGroups, ([value, label]) => new Option(label, value, false, value === ganttView.group)));
+  groupPicker.addEventListener("change", () => {
+    ganttView.group = groupPicker.value;
+    refresh("#gantt-group");
+  });
+  groupLabel.append(groupPicker);
   const owners = new Map(board.tasks.map((task) => [normalize(task.owner || ""), task.owner || "Sin responsable"]));
-  const ownerLabel = element("label", "gantt-scale", "Responsable");
+  const ownerLabel = element("label", "gx-field", "Responsable");
   const ownerPicker = element("select");
   ownerPicker.id = "gantt-owner";
   ownerPicker.append(new Option("Todos", ""), ...Array.from(owners, ([key, name]) => new Option(name, ":" + key)));
-  if (ganttOptions.owner && !owners.has(ganttOptions.owner.slice(1))) ganttOptions.owner = "";
-  ownerPicker.value = ganttOptions.owner;
+  if (ganttView.owner && !owners.has(ganttView.owner.slice(1))) ganttView.owner = "";
+  ownerPicker.value = ganttView.owner;
   ownerPicker.addEventListener("change", () => {
-    ganttOptions.owner = ownerPicker.value;
-    refresh(ownerPicker.id);
+    ganttView.owner = ownerPicker.value;
+    refresh("#gantt-owner");
   });
   ownerLabel.append(ownerPicker);
-  toolbar.append(ownerLabel);
-  for (const [key, label] of [["completed", "Mostrar terminadas"], ["today", "Marcar hoy"]]) {
-    const field = element("label", "gantt-check", label);
-    const input = element("input");
-    input.type = "checkbox";
-    input.id = "gantt-" + key;
-    input.checked = ganttOptions[key];
-    input.addEventListener("change", () => {
-      ganttOptions[key] = input.checked;
-      refresh(input.id);
-    });
-    field.prepend(input);
-    toolbar.append(field);
-  }
+  const completedLabel = element("label", "gantt-check", "Mostrar terminadas");
+  const completed = element("input");
+  completed.type = "checkbox";
+  completed.id = "gantt-completed";
+  completed.checked = ganttView.completed;
+  completed.addEventListener("change", () => {
+    ganttView.completed = completed.checked;
+    refresh("#gantt-completed");
+  });
+  completedLabel.prepend(completed);
+  const todayButton = button("quiet gx-today-button", "Hoy", () => {
+    const scroller = panel.querySelector(".gx-scroll");
+    const line = Number(panel.querySelector(".gx")?.style.getPropertyValue("--gx-today").replace("px", ""));
+    if (scroller && Number.isFinite(line)) scroller.scrollTo({ left: Math.max(0, line - 120), behavior: "smooth" });
+  });
+  toolbar.append(zooms, groupLabel, ownerLabel, completedLabel, todayButton);
   panel.append(toolbar);
-  let first = Infinity;
-  let last = -Infinity;
+
+  const today = localDate(new Date());
+  const stages = boardStages(board);
+  const stageById = new Map(stages.map((stage) => [stage.id, stage]));
+  const items = [];
   for (const task of board.tasks) {
-    const key = normalize(task.owner || "");
-    if (ganttOptions.owner && ganttOptions.owner !== ":" + key) continue;
-    if (!ganttOptions.completed && stages.get(task.stage)?.complete) continue;
-    const group = groups.get(key) ?? { name: task.owner || "Sin responsable", tasks: [] };
-    const start = Date.parse(task.startDate || task.due);
-    const end = Date.parse(task.due || task.startDate);
-    const dated = Number.isFinite(start) && Number.isFinite(end);
-    if (dated) {
-      first = Math.min(first, start);
-      last = Math.max(last, end);
-    }
-    group.tasks.push({ task, start, end, dated });
-    groups.set(key, group);
+    const stage = stageById.get(task.stage);
+    if (ganttView.owner && ganttView.owner !== ":" + normalize(task.owner || "")) continue;
+    if (!ganttView.completed && stage?.complete) continue;
+    const start = task.startDate || task.due || "";
+    const end = task.due || task.startDate || "";
+    items.push({ task, stage, start, end, dated: Boolean(start), milestone: !task.startDate && Boolean(task.due),
+      status: taskStatus(task, stage, today), progress: taskProgress(stage, stages) });
   }
-  if (!groups.size) {
-    panel.append(element("p", "chart-note", "No hay actividades que coincidan con la vista actual."));
+  if (!items.length) {
+    panel.append(element("p", "chart-note", board.tasks.length ? "No hay actividades que coincidan con la vista actual." : "El tablero aún no tiene tareas."));
     return;
   }
-  panel.append(element("p", "gantt-range", Number.isFinite(first)
-    ? `Fechas de las actividades · ${dateLabel.format(first)} — ${dateLabel.format(last)}`
-    : "Las actividades de esta vista aún no tienen fechas."));
-  const viewport = element("div", "gantt-viewport");
-  viewport.tabIndex = 0;
-  viewport.setAttribute("role", "region");
-  viewport.setAttribute("aria-label", "Diagrama de Gantt por responsable");
-  const grid = element("div", "gantt-grid");
-  const periods = Number.isFinite(first) ? ganttPeriods(first, last, ganttScale) : [];
-  let total = 0;
-  if (periods.length) {
-    first = periods[0].start;
-    const until = periods.at(-1).end;
-    total = (until - first) / day;
-    const detailScale = { week: "day", month: "week", quarter: "month", year: "quarter" }[ganttScale];
-    const detailPeriods = ganttPeriods(first, until - day, detailScale).map((period) => ({
-      ...period, start: Math.max(first, period.start), end: Math.min(until, period.end)
-    }));
-    grid.style.minWidth = `max(38rem, ${11 + detailPeriods.length * (detailScale === "day" ? 2.1 : 7.5)}rem)`;
-    const axis = element("div", "gantt-row gantt-axis");
-    const ruler = element("div", "gantt-ruler");
-    for (const tier of [periods, detailPeriods]) {
-      const ticks = element("div", "gantt-ticks");
-      for (const period of tier) {
-        const label = tier === detailPeriods && detailScale === "week"
-          ? dateLabel.format(period.start).replace(/ de \d{4}$/, "") : period.label;
-        const tick = element("span", "", label);
-        tick.title = `${dateLabel.format(period.start)} — ${dateLabel.format(period.end - day)}`;
-        tick.style.flexBasis = `${(period.end - period.start) / day / total * 100}%`;
-        ticks.append(tick);
+  const dated = items.filter((item) => item.dated);
+  let first = dated.reduce((min, item) => item.start < min ? item.start : min, today);
+  let last = dated.reduce((max, item) => item.end > max ? item.end : max, today);
+  first = shiftDate(first, ganttView.zoom === "day" ? -3 : -7);
+  last = shiftDate(last, ganttView.zoom === "day" ? 10 : ganttView.zoom === "week" ? 21 : 45);
+  const firstDate = asDate(first);
+  if (ganttView.zoom === "day" || ganttView.zoom === "week") first = shiftDate(first, -((firstDate.getDay() + 6) % 7));
+  else first = localDate(new Date(firstDate.getFullYear(), ganttView.zoom === "quarter" ? Math.floor(firstDate.getMonth() / 3) * 3 : firstDate.getMonth(), 1));
+  const days = daysBetween(first, last) + 1;
+  const dayWidth = zoom.width;
+  const offset = (value) => daysBetween(first, value) * dayWidth;
+
+  const gantt = element("div", "gx");
+  gantt.style.setProperty("--gx-day", dayWidth + "px");
+  gantt.style.setProperty("--gx-width", days * dayWidth + "px");
+  gantt.style.setProperty("--gx-today", offset(today) + dayWidth / 2 + "px");
+  gantt.style.setProperty("--gx-weekend-offset", -((asDate(first).getDay() + 6) % 7) * dayWidth + "px");
+  gantt.classList.add("gx-zoom-" + ganttView.zoom);
+  const scroller = element("div", "gx-scroll");
+  scroller.tabIndex = 0;
+  scroller.setAttribute("role", "region");
+  scroller.setAttribute("aria-label", "Diagrama de Gantt. Arrastra una barra para cambiar sus fechas o usa las flechas sobre ella.");
+
+  const head = element("div", "gx-row gx-head");
+  const columns = element("div", "gx-cells");
+  for (const label of ["Tarea", "Responsable", "Inicio", "Fin", "Días", "Avance"]) columns.append(element("span", "gx-col", label));
+  const timeHead = element("div", "gx-lane gx-timehead");
+  for (const unit of zoom.tiers) {
+    const tier = element("div", "gx-tier");
+    for (const segment of ganttSegments(first, days, unit)) {
+      const cell = element("span", segment.weekend ? "gx-weekend-label" : "", segment.label);
+      cell.style.width = segment.length * dayWidth + "px";
+      tier.append(cell);
+    }
+    timeHead.append(tier);
+  }
+  timeHead.append(element("span", "gx-today-label", "Hoy"));
+  head.append(columns, timeHead);
+  scroller.append(head);
+
+  const groupKey = (item) => ganttView.group === "owner" ? (item.task.owner || "Sin responsable")
+    : ganttView.group === "epic" ? (item.task.epic || "Sin épica")
+      : ganttView.group === "stage" ? (item.stage?.name ?? "Sin estado") : "";
+  const groups = new Map();
+  for (const item of items) {
+    const key = groupKey(item);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  const ordered = ganttView.group === "stage"
+    ? [...groups].sort((a, b) => stages.findIndex((s) => s.name === a[0]) - stages.findIndex((s) => s.name === b[0]))
+    : [...groups].sort((a, b) => a[0].localeCompare(b[0]));
+  for (const [name, groupItems] of ordered) {
+    groupItems.sort((a, b) => (a.dated ? a.start : "9999") .localeCompare(b.dated ? b.start : "9999"));
+    if (ganttView.group !== "none") {
+      const row = element("div", "gx-row gx-group");
+      const cells = element("div", "gx-cells");
+      const profile = board.owners?.find((owner) => normalize(owner.name) === normalize(name));
+      const title = element("strong", "gx-group-name", name);
+      if (profile) title.style.setProperty("--gx-owner", profile.color);
+      const doneCount = groupItems.filter((item) => item.status === "done").length;
+      cells.append(title, element("span", "gx-group-count", `${groupItems.length} ${groupItems.length === 1 ? "tarea" : "tareas"} · ${doneCount} ${doneCount === 1 ? "terminada" : "terminadas"}`));
+      const lane = element("div", "gx-lane");
+      const datedItems = groupItems.filter((item) => item.dated);
+      if (datedItems.length) {
+        const start = datedItems.reduce((min, item) => item.start < min ? item.start : min, datedItems[0].start);
+        const end = datedItems.reduce((max, item) => item.end > max ? item.end : max, datedItems[0].end);
+        const summary = element("span", "gx-summary");
+        summary.style.left = offset(start) + "px";
+        summary.style.width = (daysBetween(start, end) + 1) * dayWidth + "px";
+        summary.title = `${name}: ${fullDate.format(asDate(start))} – ${fullDate.format(asDate(end))}`;
+        lane.append(summary);
       }
-      ruler.append(ticks);
+      row.append(cells, lane);
+      scroller.append(row);
     }
-    const today = Date.parse(localDate(new Date()));
-    if (ganttOptions.today && today >= first && today < periods.at(-1).end) {
-      grid.style.setProperty("--gantt-today", `${(today - first) / day / total * 100}%`);
-      grid.classList.add("has-today");
-      const marker = element("span", "gantt-today", "Hoy");
-      ruler.append(marker);
-    }
-    const stops = detailPeriods.slice(1).flatMap((period) => {
-      const offset = (period.start - first) / day / total * 100;
-      return [`transparent ${offset}%`, `var(--line) ${offset}%`, `var(--line) calc(${offset}% + 1px)`, `transparent calc(${offset}% + 1px)`];
+    for (const item of groupItems) scroller.append(ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh }));
+  }
+  gantt.append(scroller);
+  panel.append(gantt, ganttLegend(),
+    element("p", "chart-note", "Arrastra una barra para moverla o sus extremos para cambiar inicio y fin. Con el teclado: flechas para mover un día y Mayús + flechas para cambiar el fin. Pulsa una barra o un título para editar la tarea."));
+  requestAnimationFrame(() => {
+    scroller.scrollLeft = ganttView.scroll ?? Math.max(0, offset(today) - 160);
+  });
+}
+
+function ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, refresh }) {
+  const { task, stage, status } = item;
+  const row = element("div", `gx-row gx-task gx-${status}`);
+  const cells = element("div", "gx-cells");
+  const title = button("gx-title", task.title, () => openTask(task.stage, task));
+  title.append(element("small", "", `${stage?.name ?? "Sin estado"} · ${statusLabels[status]}`));
+  const owner = element("span", "gx-owner");
+  if (task.owner) {
+    const avatar = element("span", "avatar", initials(task.owner));
+    const profile = board.owners?.find((entry) => normalize(entry.name) === normalize(task.owner));
+    if (profile) avatar.style.backgroundColor = profile.color;
+    avatar.setAttribute("aria-hidden", "true");
+    owner.append(avatar, element("span", "", task.owner));
+  } else owner.append(element("span", "gx-muted", "—"));
+  const startCell = element("span", "gx-date", item.dated ? shortDate.format(asDate(item.start)) : "—");
+  const endCell = element("span", "gx-date", item.dated ? shortDate.format(asDate(item.end)) : "—");
+  const duration = element("span", "gx-num", item.dated ? String(daysBetween(item.start, item.end) + 1) : "—");
+  const progress = element("span", "gx-progress-cell");
+  const meter = element("span", "gx-meter");
+  const fill = element("span", "");
+  fill.style.width = item.progress + "%";
+  meter.append(fill);
+  progress.append(meter, element("span", "gx-num", item.progress + " %"));
+  cells.append(title, owner, startCell, endCell, duration, progress);
+
+  const lane = element("div", "gx-lane");
+  if (!item.dated) {
+    lane.classList.add("gx-undated");
+    const hint = element("span", "gx-hint", "Sin fechas · pulsa aquí para programar");
+    lane.append(hint);
+    lane.addEventListener("click", (event) => {
+      const day = Math.floor((event.clientX - lane.getBoundingClientRect().left) / dayWidth);
+      const date = shiftDate(first, Math.max(0, day));
+      reschedule(task.id, date, date);
     });
-    if (stops.length) grid.style.setProperty("--gantt-guides", `linear-gradient(to right, transparent, ${stops.join(",")}, transparent)`);
-    axis.append(element("strong", "gantt-fixed", "Actividad y fechas"), ruler);
-    grid.append(axis);
+    row.append(cells, lane);
+    return row;
   }
-  for (const [key, group] of groups) {
-    const profile = board.owners?.find((owner) => normalize(owner.name) === key);
-    const section = element("details", "gantt-group");
-    section.open = true;
-    section.style.setProperty("--gantt-color", profile?.color ?? "#5642c5");
-    const heading = element("summary");
-    heading.append(element("strong", "", `${group.name} · ${group.tasks.length}`));
-    section.append(heading);
-    group.tasks.sort((a, b) => (a.dated ? a.start : Infinity) - (b.dated ? b.start : Infinity));
-    for (const { task, start, end, dated } of group.tasks) {
-      const state = stages.get(task.stage);
-      const row = element("div", "gantt-row");
-      row.classList.toggle("gantt-complete", Boolean(state?.complete));
-      const overdue = !state?.complete && task.due && task.due < localDate(new Date());
-      row.classList.toggle("gantt-overdue", Boolean(overdue));
-      const activity = button("gantt-task gantt-fixed", task.title, () => openTask(task.stage, task));
-      if (state) activity.append(element("small", "", overdue ? `${state.name} · Vencida` : state.name));
-      const track = element("div", "gantt-track");
-      if (dated) {
-        const dates = start === end ? dateLabel.format(start) : `${dateLabel.format(start)} – ${dateLabel.format(end)}`;
-        activity.append(element("small", "", `Inicio · ${task.startDate ? dateLabel.format(Date.parse(task.startDate)) : "—"}`));
-        activity.append(element("small", "", `Fin · ${task.due ? dateLabel.format(Date.parse(task.due)) : "—"}`));
-        const bar = element("span", "gantt-bar");
-        bar.title = dates;
-        bar.style.insetInlineStart = `${(start - first) / day / total * 100}%`;
-        bar.style.width = `${((end - start) / day + 1) / total * 100}%`;
-        bar.setAttribute("aria-hidden", "true");
-        track.append(bar);
-      } else {
-        track.append(element("small", "", "Sin fechas"));
-      }
-      row.append(activity, track);
-      section.append(row);
-    }
-    grid.append(section);
+  const left = offset(item.start);
+  const width = (daysBetween(item.start, item.end) + 1) * dayWidth;
+  const bar = element("button", item.milestone ? "gx-milestone" : "gx-bar");
+  bar.type = "button";
+  bar.dataset.taskId = task.id;
+  bar.style.left = (item.milestone ? left + dayWidth / 2 : left) + "px";
+  if (!item.milestone) {
+    bar.style.width = Math.max(width, 6) + "px";
+    const done = element("span", "gx-bar-progress");
+    done.style.width = item.progress + "%";
+    bar.append(done, element("span", "gx-grip gx-grip-start"), element("span", "gx-grip gx-grip-end"));
   }
-  viewport.append(grid);
-  panel.append(viewport);
+  const dates = item.start === item.end ? fullDate.format(asDate(item.start)) : `${fullDate.format(asDate(item.start))} – ${fullDate.format(asDate(item.end))}`;
+  bar.title = `${task.title}\n${dates} · ${statusLabels[status]} · ${item.progress} %`;
+  bar.setAttribute("aria-label", `${task.title}: ${dates}, ${statusLabels[status]}`);
+  const label = element("span", "gx-label", task.title);
+  label.style.left = (item.milestone ? left + dayWidth / 2 + 14 : left + Math.max(width, 6) + 8) + "px";
+  lane.append(bar, label);
+  row.append(cells, lane);
+
+  const apply = (moveStart, moveEnd) => {
+    let start = task.startDate ? shiftDate(task.startDate, moveStart) : "";
+    let end = task.due ? shiftDate(task.due, moveEnd) : "";
+    if (!task.startDate && !task.due) return;
+    if (start && end && start > end) return;
+    if (!task.due) end = "";
+    reschedule(task.id, start, end, `[data-task-id="${CSS.escape(task.id)}"]`);
+  };
+  let drag;
+  let suppress = false;
+  bar.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    const mode = event.target.classList.contains("gx-grip-start") ? "start" : event.target.classList.contains("gx-grip-end") ? "end" : "move";
+    bar.setPointerCapture(event.pointerId);
+    drag = { x: event.clientX, mode, delta: 0, pointer: event.pointerId };
+  });
+  bar.addEventListener("pointermove", (event) => {
+    if (drag?.pointer !== event.pointerId) return;
+    const delta = Math.round((event.clientX - drag.x) / dayWidth);
+    if (Math.abs(event.clientX - drag.x) > 4) bar.classList.add("gx-dragging");
+    if (delta === drag.delta) return;
+    drag.delta = delta;
+    const shiftStart = drag.mode !== "end" ? delta : 0;
+    const shiftEnd = drag.mode !== "start" ? delta : 0;
+    const newLeft = left + shiftStart * dayWidth;
+    const newWidth = width + (shiftEnd - shiftStart) * dayWidth;
+    if (newWidth < dayWidth && !item.milestone) return;
+    bar.style.left = (item.milestone ? newLeft + dayWidth / 2 : newLeft) + "px";
+    if (!item.milestone) bar.style.width = newWidth + "px";
+    label.style.left = (item.milestone ? newLeft + dayWidth / 2 + 14 : newLeft + newWidth + 8) + "px";
+    const start = shiftDate(item.start, shiftStart);
+    const end = shiftDate(item.end, shiftEnd);
+    label.textContent = `${task.title} · ${start === end ? shortDate.format(asDate(start)) : shortDate.format(asDate(start)) + " – " + shortDate.format(asDate(end))}`;
+  });
+  const finish = (event) => {
+    if (drag?.pointer !== event.pointerId) return;
+    const { mode, delta } = drag;
+    const moved = bar.classList.contains("gx-dragging");
+    drag = null;
+    bar.classList.remove("gx-dragging");
+    if (!moved) return;
+    suppress = true;
+    setTimeout(() => { suppress = false; }, 0);
+    if (!delta) return;
+    if (item.milestone) apply(0, delta);
+    else apply(mode !== "end" ? delta : 0, mode !== "start" ? delta : 0);
+  };
+  bar.addEventListener("pointerup", finish);
+  bar.addEventListener("pointercancel", (event) => {
+    drag = null;
+    bar.classList.remove("gx-dragging");
+    if (event.pointerId) refresh();
+  });
+  bar.addEventListener("click", () => {
+    if (!suppress) openTask(task.stage, task);
+  });
+  bar.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const step = event.key === "ArrowLeft" ? -1 : 1;
+    if (item.milestone) apply(0, step);
+    else if (event.shiftKey) apply(0, step);
+    else apply(step, step);
+  });
+  return row;
 }
 
 // ---- src/app.js ----
@@ -1178,9 +1384,39 @@ function renderDashboard(board) {
   get("dashboard-overview").hidden = reportView !== "kanban";
   get("report-content").replaceChildren();
   if (reportView === "roadmap") renderRoadmap(board);
-  else if (reportView === "gantt") renderGantt(board, openTask);
+  else if (reportView === "gantt") renderGantt(board, { openTask, reschedule: rescheduleTask });
   else if (reportView !== "kanban") renderSprintChart(board, sprint, reportView);
   const today = localDate(new Date());
+  get("dashboard-board").textContent = board.name;
+  get("dashboard-scope").textContent = sprint ? `${sprint.name} · ${dateFormat.format(new Date(sprint.start + "T00:00:00"))} – ${dateFormat.format(new Date(sprint.end + "T00:00:00"))}` : "Todo el tablero · últimos 14 días para las métricas del periodo";
+  const summary = dashboardSummary(board, sprint, today);
+  const kpis = [
+    ["Tareas", summary.total, sprint ? "en el sprint" : "en el tablero", ""],
+    ["Terminadas", `${summary.percent} %`, `${summary.done} de ${summary.total}`, "good"],
+    ["Vencidas", summary.late, summary.late ? "requieren atención" : "ninguna", summary.late ? "critical" : ""],
+    ["Bloqueadas", summary.blocked, summary.blocked ? "con motivo registrado" : "ninguna", summary.blocked ? "warning" : ""],
+    ["Puntos", `${durationNumber.format(summary.pointsDone)} / ${durationNumber.format(summary.points)}`, "completados / total", ""]
+  ];
+  get("dashboard-kpis").replaceChildren(...kpis.map(([label, value, note, tone]) => {
+    const tile = element("div", "kpi" + (tone ? " kpi-" + tone : ""));
+    tile.append(element("dt", "", label), element("dd", "kpi-value", value), element("dd", "kpi-note", note));
+    return tile;
+  }));
+  const ownerRows = [...summary.owners.values()].sort((a, b) => b.active - a.active || a.name.localeCompare(b.name)).map((owner) => {
+    const row = element("tr", owner.late ? "dashboard-overdue" : "");
+    const name = element("th", "", owner.name);
+    name.scope = "row";
+    row.append(name, element("td", "", owner.active), element("td", "", owner.late), element("td", "", owner.done));
+    return row;
+  });
+  if (!ownerRows.length) {
+    const row = element("tr");
+    const cell = element("td", "dashboard-empty", "Aún no hay tareas.");
+    cell.colSpan = 4;
+    row.append(cell);
+    ownerRows.push(row);
+  }
+  get("dashboard-owners").replaceChildren(...ownerRows);
   const tasks = sprint ? board.tasks.filter((task) => task.sprintId === sprint.id) : board.tasks;
   const { created, finished, averageCycle } = periodMetrics(tasks, period);
   const metrics = [
@@ -1211,6 +1447,23 @@ function renderDashboard(board) {
   get("dashboard-delays").replaceChildren(...rows);
   const legacy = board.tasks.some((task) => task.history[0]?.kind === "observed");
   get("dashboard-note").textContent = legacy ? "Para las tareas anteriores, el tiempo se mide desde que Pulso empezó a observarlas." : "";
+}
+
+function rescheduleTask(taskId, startDate, due, focusSelector) {
+  const boardId = currentBoard().id;
+  let title;
+  if (!commit((next) => {
+    const task = next.boards.find((item) => item.id === boardId)?.tasks.find((item) => item.id === taskId);
+    if (!task) throw new Error("La tarea ya no existe");
+    if (startDate && due && startDate > due) throw new Error("Fechas inválidas");
+    task.startDate = startDate;
+    task.due = due;
+    title = task.title;
+  })) return;
+  render();
+  const label = startDate && due && startDate !== due ? `${startDate} a ${due}` : due || startDate;
+  get("move-status").textContent = `«${title}» ahora va de ${label}.`;
+  if (focusSelector) get("report-content").querySelector(focusSelector)?.focus();
 }
 
 function moveColumn(boardId, stageId, targetId) {

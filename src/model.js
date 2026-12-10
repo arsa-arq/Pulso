@@ -193,38 +193,6 @@ export function sprintTimeline(board, sprint, now = Date.now()) {
   return { states, days, initialRemaining, observed };
 }
 
-export function ganttPeriods(first, last, scale) {
-  const cursor = new Date(first);
-  if (scale === "week") {
-    cursor.setUTCDate(cursor.getUTCDate() - (cursor.getUTCDay() + 6) % 7);
-  } else if (scale !== "day") {
-    const months = scale === "year" ? 12 : scale === "quarter" ? 3 : 1;
-    cursor.setUTCDate(1);
-    cursor.setUTCMonth(Math.floor(cursor.getUTCMonth() / months) * months);
-  }
-  const periods = [];
-  const monthLabel = new Intl.DateTimeFormat("es-CO", { month: "short", year: "numeric", timeZone: "UTC" });
-  const weekLabel = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  while (cursor.getTime() <= last) {
-    const start = cursor.getTime();
-    const month = cursor.getUTCMonth();
-    const year = cursor.getUTCFullYear();
-    let label;
-    if (scale === "day") {
-      label = String(cursor.getUTCDate()).padStart(2, "0");
-      cursor.setUTCDate(cursor.getUTCDate() + 1);
-    } else if (scale === "week") {
-      label = weekLabel.format(cursor);
-      cursor.setUTCDate(cursor.getUTCDate() + 7);
-    } else {
-      label = scale === "year" ? String(year) : scale === "quarter" ? `T${Math.floor(month / 3) + 1} · ${year}` : monthLabel.format(cursor);
-      cursor.setUTCMonth(month + (scale === "year" ? 12 : scale === "quarter" ? 3 : 1));
-    }
-    periods.push({ start, end: cursor.getTime(), label });
-  }
-  return periods;
-}
-
 export function periodMetrics(tasks, period) {
   const start = new Date(period.start + "T00:00:00");
   const end = new Date(period.end + "T00:00:00");
@@ -320,4 +288,56 @@ export function matchesFilters(task, stage, filters, today) {
 export function initials(name) {
   const words = name.trim().split(/\s+/).filter(Boolean);
   return (words.length > 1 ? words[0][0] + words.at(-1)[0] : (words[0] ?? "?").slice(0, 2)).toUpperCase();
+}
+
+export function taskStatus(task, stage, today) {
+  if (stage?.complete) return "done";
+  if (task.blocked) return "blocked";
+  if (task.due && task.due < today) return "late";
+  return "open";
+}
+
+export const statusLabels = { open: "En plazo", done: "Terminada", blocked: "Bloqueada", late: "Vencida" };
+
+export function taskProgress(stage, stages) {
+  if (!stage) return 0;
+  if (stage.complete) return 100;
+  const open = stages.filter((item) => !item.complete);
+  const index = open.findIndex((item) => item.id === stage.id);
+  return open.length > 1 ? Math.round(index / open.length * 100) : 0;
+}
+
+export function dashboardSummary(board, sprint, today) {
+  const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+  const tasks = sprint ? board.tasks.filter((task) => task.sprintId === sprint.id) : board.tasks;
+  const summary = { total: tasks.length, done: 0, late: 0, blocked: 0, points: 0, pointsDone: 0, owners: new Map() };
+  for (const task of tasks) {
+    const status = taskStatus(task, stages.get(task.stage), today);
+    const points = Number(task.points) || 0;
+    summary.points += points;
+    if (status === "done") {
+      summary.done++;
+      summary.pointsDone += points;
+    }
+    if (status === "late") summary.late++;
+    if (status === "blocked") summary.blocked++;
+    const name = task.owner || "Sin responsable";
+    const owner = summary.owners.get(normalize(name)) ?? { name, active: 0, late: 0, done: 0 };
+    if (status === "done") owner.done++;
+    else owner.active++;
+    if (status === "late") owner.late++;
+    summary.owners.set(normalize(name), owner);
+  }
+  summary.percent = summary.total ? Math.round(summary.done / summary.total * 100) : 0;
+  return summary;
+}
+
+export function shiftDate(value, days) {
+  const date = new Date(value + "T00:00:00");
+  date.setDate(date.getDate() + days);
+  return localDate(date);
+}
+
+export function daysBetween(start, end) {
+  return Math.round((Date.parse(end + "T00:00:00Z") - Date.parse(start + "T00:00:00Z")) / 86400000);
 }

@@ -3,7 +3,7 @@ import { get, element, button } from "./dom.js";
 import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
-  stageDelays, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, taskNeedsAttention, validateWorkspace, dateFormat
+  stageDelays, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { renderGantt, renderRoadmap, renderSprintChart } from "./charts.js";
@@ -464,9 +464,39 @@ function renderDashboard(board) {
   get("dashboard-overview").hidden = reportView !== "kanban";
   get("report-content").replaceChildren();
   if (reportView === "roadmap") renderRoadmap(board);
-  else if (reportView === "gantt") renderGantt(board, openTask);
+  else if (reportView === "gantt") renderGantt(board, { openTask, reschedule: rescheduleTask });
   else if (reportView !== "kanban") renderSprintChart(board, sprint, reportView);
   const today = localDate(new Date());
+  get("dashboard-board").textContent = board.name;
+  get("dashboard-scope").textContent = sprint ? `${sprint.name} · ${dateFormat.format(new Date(sprint.start + "T00:00:00"))} – ${dateFormat.format(new Date(sprint.end + "T00:00:00"))}` : "Todo el tablero · últimos 14 días para las métricas del periodo";
+  const summary = dashboardSummary(board, sprint, today);
+  const kpis = [
+    ["Tareas", summary.total, sprint ? "en el sprint" : "en el tablero", ""],
+    ["Terminadas", `${summary.percent} %`, `${summary.done} de ${summary.total}`, "good"],
+    ["Vencidas", summary.late, summary.late ? "requieren atención" : "ninguna", summary.late ? "critical" : ""],
+    ["Bloqueadas", summary.blocked, summary.blocked ? "con motivo registrado" : "ninguna", summary.blocked ? "warning" : ""],
+    ["Puntos", `${durationNumber.format(summary.pointsDone)} / ${durationNumber.format(summary.points)}`, "completados / total", ""]
+  ];
+  get("dashboard-kpis").replaceChildren(...kpis.map(([label, value, note, tone]) => {
+    const tile = element("div", "kpi" + (tone ? " kpi-" + tone : ""));
+    tile.append(element("dt", "", label), element("dd", "kpi-value", value), element("dd", "kpi-note", note));
+    return tile;
+  }));
+  const ownerRows = [...summary.owners.values()].sort((a, b) => b.active - a.active || a.name.localeCompare(b.name)).map((owner) => {
+    const row = element("tr", owner.late ? "dashboard-overdue" : "");
+    const name = element("th", "", owner.name);
+    name.scope = "row";
+    row.append(name, element("td", "", owner.active), element("td", "", owner.late), element("td", "", owner.done));
+    return row;
+  });
+  if (!ownerRows.length) {
+    const row = element("tr");
+    const cell = element("td", "dashboard-empty", "Aún no hay tareas.");
+    cell.colSpan = 4;
+    row.append(cell);
+    ownerRows.push(row);
+  }
+  get("dashboard-owners").replaceChildren(...ownerRows);
   const tasks = sprint ? board.tasks.filter((task) => task.sprintId === sprint.id) : board.tasks;
   const { created, finished, averageCycle } = periodMetrics(tasks, period);
   const metrics = [
@@ -497,6 +527,23 @@ function renderDashboard(board) {
   get("dashboard-delays").replaceChildren(...rows);
   const legacy = board.tasks.some((task) => task.history[0]?.kind === "observed");
   get("dashboard-note").textContent = legacy ? "Para las tareas anteriores, el tiempo se mide desde que Pulso empezó a observarlas." : "";
+}
+
+function rescheduleTask(taskId, startDate, due, focusSelector) {
+  const boardId = currentBoard().id;
+  let title;
+  if (!commit((next) => {
+    const task = next.boards.find((item) => item.id === boardId)?.tasks.find((item) => item.id === taskId);
+    if (!task) throw new Error("La tarea ya no existe");
+    if (startDate && due && startDate > due) throw new Error("Fechas inválidas");
+    task.startDate = startDate;
+    task.due = due;
+    title = task.title;
+  })) return;
+  render();
+  const label = startDate && due && startDate !== due ? `${startDate} a ${due}` : due || startDate;
+  get("move-status").textContent = `«${title}» ahora va de ${label}.`;
+  if (focusSelector) get("report-content").querySelector(focusSelector)?.focus();
 }
 
 function moveColumn(boardId, stageId, targetId) {
