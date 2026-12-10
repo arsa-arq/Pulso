@@ -76,9 +76,13 @@ El botón **Informes**, al pie del menú lateral, abre el informe gerencial con 
 
 Puedes ver todos los proyectos o uno solo, y **Imprimir o guardar PDF** genera una versión limpia para compartir.
 
-## Publicación (pendiente de decidir)
+## Publicación web
 
-Por ahora Pulso funciona solo como web local y no usa service worker. Ya están preparados el manifiesto (`dist/manifest.webmanifest`) y los iconos (`dist/icons/`). Si más adelante se publica con HTTPS, bastará con añadir un service worker para instalarla y usarla sin conexión. Mientras tanto, para pasar tableros entre dispositivos, usa **Descargar copia** e **Importar copia**.
+Pulso se publica como página web con GitHub Pages en **https://arsa-arq.github.io/Pulso/**. Cada cambio que llega a la rama `main` pasa por el flujo `.github/workflows/publicar.yml`: genera `dist/`, ejecuta las pruebas y copia `dist/` a la rama `gh-pages`, que es la que sirve GitHub Pages.
+
+Para activarlo una sola vez: en GitHub, **Settings › Pages › Build and deployment**, elige *Deploy from a branch*, rama `gh-pages`, carpeta `/ (root)` y guarda.
+
+Los datos siguen guardándose en el navegador de cada persona (no hay servidor ni base de datos compartida). La versión web y la local (127.0.0.1:4317) tienen datos separados: para pasar tus tableros, usa **Descargar copia** en una e **Importar copia** en la otra. La copia local sigue funcionando igual con «Abrir Pulso en Chrome.bat».
 
 ## Estructura y pruebas
 
