@@ -36,7 +36,7 @@ En una tarea guardada, **Enviar estado por Gmail** abre Gmail en una pestaña nu
 
 Los responsables forman un directorio común: el que crees desde una tarea o desde **Configurar tablero › Responsables** queda disponible en todos los tableros, también en los que crees después. Si cambias el nombre, el correo o el color de un responsable, o lo quitas, el cambio se aplica en todos los tableros. Al actualizar, Pulso unió los responsables que ya tenía cada tablero, sin duplicar los que tienen el mismo nombre.
 
-Abre **Configurar tablero** para renombrarlo y añadir, renombrar o eliminar estados. Cada tablero conserva al menos un estado. Si eliminas un estado con tareas, elige a cuál moverlas y guarda los cambios. Marca **Cuenta como tarea hecha** en los estados que deben sumar al indicador de progreso.
+Abre **Configurar tablero** para renombrarlo y añadir, renombrar o eliminar estados. Cada estado puede tener un **color de fondo** propio para su columna (el texto se ajusta solo para que se lea); **Sin color** vuelve al color por defecto. Cada tablero conserva al menos un estado. Si eliminas un estado con tareas, elige a cuál moverlas y guarda los cambios. Marca **Cuenta como tarea hecha** en los estados que deben sumar al indicador de progreso.
 
 El **Dashboard** muestra arriba cinco indicadores del tablero o del sprint seleccionado: tareas, porcentaje terminado, vencidas, bloqueadas y puntos completados. Debajo se elige la vista:
 
@@ -60,7 +60,7 @@ El menú lateral desplegado usa por defecto un fondo verde claro (se cambia en l
 
 El botón **⚙** de la esquina superior derecha abre la configuración de la aplicación, en cinco secciones:
 
-1. **General**: nombre de la organización (aparece en los informes) e icono de Pulso.
+1. **General**: nombre de la organización (aparece en los informes) e icono de Pulso, elegido de una galería de iconos minimalistas de [Lucide](https://lucide.dev) (licencia ISC) en blanco sobre uno de ocho fondos oscuros.
 2. **Apariencia**: color del menú lateral desplegado y de la barra de iconos cuando está oculto (el texto se ajusta solo para que se lea bien), tipo de letra de la aplicación (puede cargar las fuentes del sistema) y tamaño del texto (compacto o normal).
 3. **Calendario y festivos**: calendario de Colombia, México, España o personalizado; día de inicio de la semana; días no laborables; y lista de festivos por año. **Cargar festivos oficiales** trae los del país y año elegidos (Colombia según la Ley 51 de 1983 e incluye, desde 2027, el 9 de julio de la Ley 2578 de 2026; México según el artículo 74 de la Ley Federal del Trabajo; España, solo los nacionales). Se pueden editar, quitar o añadir festivos propios. Los festivos y días no laborables se sombrean en el Gantt y la vida remanente de cada tarea indica también los días hábiles.
 4. **Alertas y tarjetas**: con cuántos días de anticipación se marca una tarea como «Pronto» y si las tarjetas muestran la vida remanente (⏳).
@@ -89,6 +89,7 @@ Los datos siguen guardándose en el navegador de cada persona (no hay servidor n
 - `src/charts.js`: burndown, burnup, CFD, roadmap y Gantt.
 - `src/storage.js`: IndexedDB con respaldo en `localStorage`.
 - `src/dom.js`: utilidades para crear elementos.
+- `src/icons.js`: galería de iconos de Lucide (con su licencia ISC).
 - `dist/`: lo que abre el navegador (`index.html`, `style.css` y `app.js`). `app.js` se genera a partir de `src/` con `npm run build` y no se edita a mano.
 - `tests/`: pruebas del modelo. Ejecuta `npm test` (Node 20 o superior, sin dependencias).
 

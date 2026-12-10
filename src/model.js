@@ -570,7 +570,8 @@ export function taskLife(board, task, today) {
 // Configuración general de la aplicación.
 export const defaultSettings = {
   organization: "",
-  appIcon: "wave",
+  appIcon: "activity",
+  iconBg: "#181b2c",
   sidebarColor: "#e8f5ee",
   railColor: "#0e3b2e",
   topColor: "#181b2c",

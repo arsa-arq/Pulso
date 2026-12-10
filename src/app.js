@@ -7,6 +7,7 @@ import {
   checklistProgress, cleanChecklist, shareOwners, managementReport, healthLabels, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
+import { iconGallery, iconBackgrounds, iconSvg, legacyIcons } from "./icons.js";
 import { renderGantt, renderRoadmap, renderSprintChart } from "./charts.js";
 const daysUntil = (from, to) => Math.max(0, Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000));
 const shortDay = (value) => dateFormat.format(new Date(value + "T00:00:00"));
@@ -19,16 +20,8 @@ const taskForm = get("task-form");
 const boardDialog = get("board-dialog");
 const boardForm = get("board-form");
 const dashboardForm = get("dashboard-form");
-const appIcons = new Map([
-  ["wave", "M5 16h1 M10 12v8 M16 7v18 M22 11v10 M26 16h1"],
-  ["note", "M15 23V9l9-2v13 M15 23c0 3-7 4-7 1s7-4 7-1 M24 20c0 3-7 4-7 1s7-4 7-1"],
-  ["equalizer", "M8 8v16 M16 8v16 M24 8v16 M5 13h6 M13 20h6 M21 11h6"]
-]);
-
-function appIconSource(name) {
-  const path = appIcons.get(name) ?? appIcons.get("wave");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#a698ff" d="M0 0h32v32H0z"/><path d="${path}" fill="none" stroke="#241c52" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-  return "data:image/svg+xml," + encodeURIComponent(svg);
+function appIconSource(name, background = appSettings().iconBg) {
+  return "data:image/svg+xml," + encodeURIComponent(iconSvg(name, background || "#181b2c"));
 }
 
 
@@ -793,6 +786,11 @@ function render(focusStage = false) {
     column.dataset.stage = stage.id;
     column.dataset.dropStage = stage.id;
     column.classList.toggle("complete", Boolean(stage.complete));
+    if (stage.color) {
+      column.classList.add("custom-color");
+      column.style.setProperty("--stage-bg", stage.color);
+      column.style.setProperty("--stage-ink", readableInk(stage.color));
+    }
     const heading = element("h3", "", stage.name);
     heading.id = "heading-" + stage.id;
     column.setAttribute("aria-labelledby", heading.id);
@@ -1406,6 +1404,25 @@ function renderStageEditors(focusId) {
     checkbox.checked = Boolean(stage.complete);
     checkbox.addEventListener("change", () => { stage.complete = checkbox.checked; });
     completion.prepend(checkbox);
+    const colorField = element("div", "stage-color");
+    const colorLabel = element("label", "", "Color de fondo");
+    const colorInput = element("input");
+    colorInput.type = "color";
+    colorInput.value = stage.color || "#eff1f6";
+    const clearColor = button("quiet", "Sin color", () => {
+      stage.color = "";
+      colorField.classList.add("no-color");
+      clearColor.disabled = true;
+    });
+    clearColor.disabled = !stage.color;
+    colorField.classList.toggle("no-color", !stage.color);
+    colorInput.addEventListener("input", () => {
+      stage.color = colorInput.value;
+      colorField.classList.remove("no-color");
+      clearColor.disabled = false;
+    });
+    colorLabel.append(colorInput);
+    colorField.append(colorLabel, clearColor);
     const remove = button("danger", "Eliminar estado", () => {
       stageDrafts = stageDrafts.filter((item) => item.id !== stage.id);
       if (boardStages(currentBoard()).some((item) => item.id === stage.id)) {
@@ -1414,7 +1431,7 @@ function renderStageEditors(focusId) {
       renderStageEditors(stageDrafts[0].id);
     });
     remove.disabled = stageDrafts.length === 1;
-    row.append(label, completion, remove);
+    row.append(label, completion, colorField, remove);
     editors.append(row);
     if (stage.id === focusId) name.focus();
   }
@@ -1576,9 +1593,6 @@ get("delete-task").addEventListener("click", () => {
   }
   taskDialog.close();
   get("new-task").focus();
-});
-settingsForm.elements.appIcon.addEventListener("change", (event) => {
-  get("icon-preview").src = appIconSource(event.target.value);
 });
 boardForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -2125,8 +2139,9 @@ function renderColorPreview() {
 function fillSettingsForm() {
   const form = settingsForm.elements;
   form.organization.value = settingsDraft.organization ?? "";
-  form.appIcon.value = appIcons.has(settingsDraft.appIcon) ? settingsDraft.appIcon : "wave";
-  get("icon-preview").src = appIconSource(form.appIcon.value);
+  form.appIcon.value = legacyIcons[settingsDraft.appIcon] ?? (iconGallery.some((item) => item.id === settingsDraft.appIcon) ? settingsDraft.appIcon : "activity");
+  form.iconBg.value = iconBackgrounds.some(([color]) => color === settingsDraft.iconBg) ? settingsDraft.iconBg : iconBackgrounds[0][0];
+  renderIconGallery();
   form.sidebarColor.value = settingsDraft.sidebarColor;
   form.railColor.value = settingsDraft.railColor;
   populateFonts(settingsDraft.font || "Consolas");
@@ -2234,6 +2249,7 @@ settingsForm.addEventListener("submit", (event) => {
     ...settingsDraft,
     organization: form.organization.value.trim(),
     appIcon: form.appIcon.value,
+    iconBg: form.iconBg.value,
     sidebarColor: form.sidebarColor.value,
     railColor: form.railColor.value,
     font: form.font.value || "Consolas",
@@ -2255,3 +2271,62 @@ settingsForm.addEventListener("submit", (event) => {
   render();
   get("open-settings").focus();
 });
+
+
+// Galería de iconos: blanco sobre fondo oscuro (iconos de Lucide).
+function renderIconGallery() {
+  const form = settingsForm.elements;
+  const gallery = get("icon-gallery");
+  gallery.replaceChildren(...iconGallery.map((icon) => {
+    const option = element("button", "icon-option");
+    option.type = "button";
+    option.setAttribute("role", "radio");
+    option.setAttribute("aria-checked", String(icon.id === form.appIcon.value));
+    option.setAttribute("aria-label", icon.label);
+    option.title = icon.label;
+    option.tabIndex = icon.id === form.appIcon.value ? 0 : -1;
+    const image = element("img");
+    image.alt = "";
+    image.width = image.height = 32;
+    image.src = appIconSource(icon.id, form.iconBg.value);
+    option.append(image);
+    option.addEventListener("click", () => {
+      form.appIcon.value = icon.id;
+      renderIconGallery();
+      gallery.querySelector('[aria-checked="true"]')?.focus();
+    });
+    return option;
+  }));
+  const backgrounds = get("icon-backgrounds");
+  backgrounds.replaceChildren(...iconBackgrounds.map(([color, name]) => {
+    const swatch = element("button", "icon-swatch");
+    swatch.type = "button";
+    swatch.style.background = color;
+    swatch.setAttribute("role", "radio");
+    swatch.setAttribute("aria-checked", String(color === form.iconBg.value));
+    swatch.setAttribute("aria-label", "Fondo " + name);
+    swatch.title = name;
+    swatch.tabIndex = color === form.iconBg.value ? 0 : -1;
+    swatch.addEventListener("click", () => {
+      form.iconBg.value = color;
+      renderIconGallery();
+      backgrounds.querySelector('[aria-checked="true"]')?.focus();
+    });
+    return swatch;
+  }));
+  get("icon-preview").src = appIconSource(form.appIcon.value, form.iconBg.value);
+  const chosen = iconGallery.find((item) => item.id === form.appIcon.value);
+  get("icon-chosen").textContent = `${chosen?.label ?? ""} · ${iconBackgrounds.find(([color]) => color === form.iconBg.value)?.[1] ?? ""}`;
+}
+
+for (const group of ["icon-gallery", "icon-backgrounds"]) {
+  get(group).addEventListener("keydown", (event) => {
+    const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+    if (!(event.key in keys)) return;
+    const options = [...get(group).querySelectorAll("button")];
+    const index = options.indexOf(document.activeElement);
+    if (index < 0) return;
+    event.preventDefault();
+    options[(index + keys[event.key] + options.length) % options.length].click();
+  });
+}

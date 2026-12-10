@@ -249,14 +249,14 @@
       <details class="board-settings" data-settings="general" open>
         <summary>1. General</summary>
         <label>Nombre de la organización<input name="organization" maxlength="80" placeholder="Aparece en los informes"></label>
-        <label id="icon-settings">Icono de Pulso
-          <select name="appIcon">
-            <option value="wave">Onda sonora</option>
-            <option value="note">Nota musical</option>
-            <option value="equalizer">Ecualizador</option>
-          </select>
-          <img id="icon-preview" class="brand-mark" alt="" width="29" height="29">
-        </label>
+        <fieldset id="icon-settings" class="icon-picker">
+          <legend>Icono de Pulso</legend>
+          <input type="hidden" name="appIcon"><input type="hidden" name="iconBg">
+          <div class="icon-current"><img id="icon-preview" alt="" width="40" height="40"><span id="icon-chosen"></span></div>
+          <div id="icon-gallery" class="icon-gallery" role="radiogroup" aria-label="Galería de iconos"></div>
+          <div id="icon-backgrounds" class="icon-backgrounds" role="radiogroup" aria-label="Color de fondo del icono"></div>
+          <small class="field-hint">Iconos minimalistas de <a href="https://lucide.dev" target="_blank" rel="noopener noreferrer">Lucide</a> (licencia ISC), en blanco sobre fondo oscuro.</small>
+        </fieldset>
       </details>
       <details class="board-settings" data-settings="appearance">
         <summary>2. Apariencia</summary>
