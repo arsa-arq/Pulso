@@ -35,7 +35,10 @@ export async function openStorage() {
       save: (text) => run("readwrite", (store) => store.put(text, "current")),
       // Archivo .json vinculado (FileSystemFileHandle). Se guarda aparte de los datos.
       loadHandle: async () => (await run("readonly", (store) => store.get("fileHandle"))) ?? null,
-      saveHandle: (handle) => run("readwrite", (store) => handle ? store.put(handle, "fileHandle") : store.delete("fileHandle"))
+      saveHandle: (handle) => run("readwrite", (store) => handle ? store.put(handle, "fileHandle") : store.delete("fileHandle")),
+      // Carpeta elegida para guardar (FileSystemDirectoryHandle).
+      loadFolder: async () => (await run("readonly", (store) => store.get("folderHandle"))) ?? null,
+      saveFolder: (handle) => run("readwrite", (store) => handle ? store.put(handle, "folderHandle") : store.delete("folderHandle"))
     };
   } catch {
     return {
@@ -43,7 +46,9 @@ export async function openStorage() {
       load: async () => localStorage.getItem(storageKey),
       save: async (text) => localStorage.setItem(storageKey, text),
       loadHandle: async () => null,
-      saveHandle: async () => {}
+      saveHandle: async () => {},
+      loadFolder: async () => null,
+      saveFolder: async () => {}
     };
   }
 }

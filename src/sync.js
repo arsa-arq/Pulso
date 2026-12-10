@@ -25,8 +25,13 @@ export function updateSyncState(patch) {
 
 export const canLinkFile = typeof window.showSaveFilePicker === "function";
 
-export function pickSaveFile() {
+export const canPickFolder = typeof window.showDirectoryPicker === "function";
+
+// startIn: carpeta o archivo donde abre la ventana (la ubicación actual de los datos).
+export function pickSaveFile(startIn) {
   return window.showSaveFilePicker({
+    id: "pulso-datos",
+    ...(startIn ? { startIn } : {}),
     suggestedName: "pulso-datos.json",
     types: [{ description: "Datos de Pulso (JSON)", accept: { "application/json": [".json"] } }]
   });
@@ -43,4 +48,17 @@ export async function filePermission(handle, ask = false) {
   if (await handle.queryPermission?.(options) === "granted") return true;
   if (!ask || !handle.requestPermission) return false;
   return (await handle.requestPermission(options)) === "granted";
+}
+
+export function pickFolder(startIn) {
+  return window.showDirectoryPicker({ id: "pulso-carpeta", mode: "readwrite", ...(startIn ? { startIn } : {}) });
+}
+
+export async function folderHasFile(folder, name) {
+  try {
+    await folder.getFileHandle(name);
+    return true;
+  } catch {
+    return false;
+  }
 }

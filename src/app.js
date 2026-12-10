@@ -10,7 +10,7 @@ import { formatBytes, openStorage } from "./storage.js";
 import { iconGallery, iconBackgrounds, iconSvg, legacyIcons } from "./icons.js";
 import { renderGantt, renderRoadmap, renderSprintChart, reportStatus, reportHelp } from "./charts.js";
 import { renderManagementReport, renderStrategicReport, renderOperationalReport } from "./reports.js";
-import { syncState, updateSyncState, canLinkFile, pickSaveFile, writeFileHandle, filePermission } from "./sync.js";
+import { syncState, updateSyncState, canLinkFile, canPickFolder, pickSaveFile, pickFolder, folderHasFile, writeFileHandle, filePermission } from "./sync.js";
 const daysUntil = (from, to) => Math.max(0, Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000));
 const shortDay = (value) => dateFormat.format(new Date(value + "T00:00:00"));
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -2064,6 +2064,7 @@ const dataReady = () => !document.querySelector("main").inert;
 const workspaceText = () => JSON.stringify(workspace, null, 2);
 const timeFormat = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 let fileHandle = null;
+let folderHandle = null;
 let autosaveTimer = 0;
 let autosaving = Promise.resolve();
 let fileProblem = "";
@@ -2125,7 +2126,7 @@ function renderDataDialog() {
     fileStatus.textContent = "Este navegador descarga el archivo en tu carpeta de Descargas. Para vincular un archivo y guardarlo automáticamente usa Chrome o Edge.";
     fileStatus.className = "data-status";
   } else if (fileHandle) {
-    fileStatus.textContent = fileProblem || `Vinculado a «${fileHandle.name}»${state.lastFileSave ? " · último guardado " + when(state.lastFileSave) : ""}`;
+    fileStatus.textContent = fileProblem || `${folderHandle ? `Carpeta «${folderHandle.name}» · ` : ""}Archivo «${fileHandle.name}»${state.lastFileSave ? " · último guardado " + when(state.lastFileSave) : ""}`;
     fileStatus.className = "data-status " + (fileProblem ? "warn" : "ok");
   } else {
     fileStatus.textContent = "Elige dónde guardar el archivo (en tu equipo, OneDrive o Google Drive). Pulso lo recordará.";
@@ -2133,9 +2134,11 @@ function renderDataDialog() {
   }
   get("file-save").textContent = fileHandle ? `⤓ Guardar en «${fileHandle.name}»` : "⤓ Guardar en archivo .json";
   get("file-save-as").hidden = !canLinkFile || !fileHandle;
+  get("file-folder").hidden = !canPickFolder;
+  get("file-folder").textContent = folderHandle ? `📁 Cambiar carpeta… (actual: ${folderHandle.name})` : "📁 Elegir carpeta…";
   get("file-auto-row").hidden = !canLinkFile || !fileHandle;
   get("file-auto").checked = Boolean(state.fileAuto);
-  for (const id of ["file-save", "file-save-as", "drive-folder-save"]) get(id).disabled = !ready;
+  for (const id of ["file-save", "file-save-as", "file-folder", "drive-folder-save"]) get(id).disabled = !ready;
 
 }
 
@@ -2172,8 +2175,13 @@ async function saveToFile(chooseNew = false) {
   try {
     let handle = chooseNew ? null : fileHandle;
     if (handle && !await filePermission(handle, true)) handle = null;
-    if (!handle) handle = await pickSaveFile();
+    if (!handle) handle = await pickSaveFile(folderHandle ?? fileHandle ?? undefined);
     await writeFileHandle(handle, workspaceText());
+    // Un archivo elegido a mano puede estar en otra carpeta: entonces deja de mostrarse la carpeta anterior.
+    if (chooseNew && folderHandle && !await folderHandle.resolve?.(handle).catch(() => null)) {
+      folderHandle = null;
+      await storage.saveFolder?.(null).catch(() => {});
+    }
     fileHandle = handle;
     fileProblem = "";
     await storage.saveHandle?.(handle).catch(() => {});
@@ -2181,6 +2189,34 @@ async function saveToFile(chooseNew = false) {
     if (chooseNew || !syncState().fileLinked) updateSyncState({ fileLinked: true, fileAuto: syncState().fileAuto ?? true });
   } catch (error) {
     if (error?.name !== "AbortError") dataError("No se pudo guardar el archivo. " + (error?.message ?? ""));
+  }
+  refreshStorageLabel();
+  renderDataDialog();
+}
+
+// Elegir la carpeta donde se guardan los datos: Pulso crea (o reemplaza, si lo confirmas) «pulso-datos.json» en ella.
+async function chooseFolder() {
+  dataError("");
+  if (!dataReady() || !canPickFolder) return;
+  try {
+    const folder = await pickFolder(folderHandle ?? fileHandle ?? undefined);
+    const name = "pulso-datos.json";
+    if (await folderHasFile(folder, name) && !(fileHandle && await fileHandle.isSameEntry?.(await folder.getFileHandle(name)).catch(() => false))) {
+      const replace = confirm(`La carpeta «${folder.name}» ya tiene un archivo «${name}». ¿Reemplazarlo con los datos actuales de Pulso?\n\n` +
+        "Si ese archivo tiene datos más recientes (por ejemplo, de otro equipo), pulsa Cancelar y usa «Abrir archivo .json» para cargarlos.");
+      if (!replace) return;
+    }
+    const handle = await folder.getFileHandle(name, { create: true });
+    await writeFileHandle(handle, workspaceText());
+    folderHandle = folder;
+    fileHandle = handle;
+    fileProblem = "";
+    await storage.saveFolder?.(folder).catch(() => {});
+    await storage.saveHandle?.(handle).catch(() => {});
+    markBackup("lastFileSave");
+    updateSyncState({ fileLinked: true, fileAuto: syncState().fileAuto ?? true });
+  } catch (error) {
+    if (error?.name !== "AbortError") dataError("No se pudo usar esa carpeta. " + (error?.message ?? ""));
   }
   refreshStorageLabel();
   renderDataDialog();
@@ -2213,6 +2249,7 @@ get("settings-data").addEventListener("click", () => {
 dataDialog.querySelector(".close").addEventListener("click", () => dataDialog.close());
 get("file-save").addEventListener("click", () => saveToFile(false));
 get("file-save-as").addEventListener("click", () => saveToFile(true));
+get("file-folder").addEventListener("click", chooseFolder);
 get("file-open").addEventListener("click", () => get("import-file").click());
 get("file-auto").addEventListener("change", (event) => {
   updateSyncState({ fileAuto: event.target.checked });
@@ -2239,6 +2276,7 @@ get("drive-folder-save").addEventListener("click", () => saveToFile(true));
 async function restoreFileLink() {
   if (!canLinkFile || !syncState().fileLinked) return;
   fileHandle = await storage.loadHandle?.().catch(() => null) ?? null;
+  folderHandle = fileHandle ? await storage.loadFolder?.().catch(() => null) ?? null : null;
   if (fileHandle && syncState().fileAuto && !await filePermission(fileHandle).catch(() => false)) {
     fileProblem = "Para seguir guardando en el archivo, abre «Guardar datos» y pulsa «Guardar en archivo .json» (el navegador pide confirmarlo al abrir Pulso).";
   }

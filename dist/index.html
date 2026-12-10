@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
   <link rel="stylesheet" href="style.css?v=17f8029c38">
-  <script src="app.js?v=9e37a237aa" defer></script>
+  <script src="app.js?v=f29a837105" defer></script>
 </head>
 <body>
   <header class="top">
@@ -269,9 +269,11 @@
         <p id="file-status" class="data-status"></p>
         <div class="data-actions">
           <button type="button" id="file-save" class="accent-button">⤓ Guardar en archivo .json</button>
+          <button type="button" id="file-folder" class="quiet">📁 Elegir carpeta…</button>
           <button type="button" id="file-save-as" class="quiet">Guardar en otro archivo…</button>
           <button type="button" id="file-open" class="quiet">⤒ Abrir archivo .json</button>
         </div>
+        <p class="field-hint">«Elegir carpeta…» abre el explorador para buscar la carpeta (en tu equipo, OneDrive o Google Drive); allí se guarda «pulso-datos.json». Las ventanas de guardar y abrir empiezan en la carpeta actual. Por seguridad, el navegador muestra solo el nombre de la carpeta, no la ruta completa.</p>
         <label class="quick-check" id="file-auto-row"><input type="checkbox" id="file-auto"> Guardar automáticamente en el archivo vinculado con cada cambio</label>
       </section>
       <section class="data-block drive-block" aria-labelledby="drive-heading">
@@ -279,7 +281,7 @@
         <p class="data-status">Usa la aplicación gratuita <strong>Google Drive para escritorio</strong>: crea en tu PC una unidad «Google Drive» que se sincroniza sola con tu Drive personal. No necesita claves ni servicios de pago.</p>
         <ol class="drive-steps">
           <li>Instala <a href="https://www.google.com/drive/download/" target="_blank" rel="noopener noreferrer">Google Drive para escritorio</a> e inicia sesión con tu cuenta de Google (una sola vez).</li>
-          <li>Pulsa <strong>Guardar en Google Drive…</strong> y, en la ventana, elige <strong>Google Drive › Mi unidad</strong> (normalmente la unidad <strong>G:</strong>). Puedes crear ahí una carpeta «Pulso».</li>
+          <li>Pulsa <strong>Guardar en Google Drive…</strong> (o <strong>Elegir carpeta…</strong>) y, en la ventana, elige <strong>Google Drive › Mi unidad</strong> (normalmente la unidad <strong>G:</strong>). Puedes crear ahí una carpeta «Pulso».</li>
           <li>Deja marcado <strong>Guardar automáticamente</strong>: cada cambio queda en el archivo y Drive lo sube a la nube.</li>
         </ol>
         <div class="data-actions"><button type="button" id="drive-folder-save" class="accent-button">☁ Guardar en Google Drive…</button></div>
