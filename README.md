@@ -54,7 +54,17 @@ Los datos se guardan en el perfil del navegador, en IndexedDB. La primera vez qu
 
 Al crear un tablero se indica su **periodo de vida** (inicio y fin); en los tableros existentes se define en **Configurar tablero › General**. Bajo el nombre del tablero se ve el periodo, los días que quedan y el porcentaje transcurrido. En el editor de tareas, junto al vencimiento, Pulso indica la **vida remanente**: los días que le quedan al tablero después del vencimiento de la tarea (o cuántos días se pasa del fin). La tarjeta lo muestra con «⏳ 30 d» (en rojo si vence después del fin del tablero), y el informe gerencial incluye la vida de cada proyecto.
 
-El menú lateral desplegado usa un fondo verde claro. El botón **«** de su cabecera lo oculta y deja una barra de iconos verde oscuro con los tableros (por sus iniciales), Nuevo tablero, Configurar tablero, Informes, Descargar copia e Importar copia; **»** lo vuelve a mostrar. Pulso recuerda la preferencia. La interfaz usa fuentes y controles compactos en el computador para dejar más área de trabajo; en el teléfono los controles conservan su tamaño táctil.
+El menú lateral desplegado usa por defecto un fondo verde claro (se cambia en la configuración general). El botón **«** de su cabecera lo oculta y deja una barra de iconos verde oscuro con los tableros (por sus iniciales), Nuevo tablero, Configurar tablero, Informes, Descargar copia e Importar copia; **»** lo vuelve a mostrar. Pulso recuerda la preferencia. La interfaz usa fuentes y controles compactos en el computador para dejar más área de trabajo; en el teléfono los controles conservan su tamaño táctil.
+
+### Configuración general
+
+El botón **⚙** de la esquina superior derecha abre la configuración de la aplicación, en cinco secciones:
+
+1. **General**: nombre de la organización (aparece en los informes) e icono de Pulso.
+2. **Apariencia**: color del menú lateral desplegado y de la barra de iconos cuando está oculto (el texto se ajusta solo para que se lea bien), tipo de letra de la aplicación (puede cargar las fuentes del sistema) y tamaño del texto (compacto o normal).
+3. **Calendario y festivos**: calendario de Colombia, México, España o personalizado; día de inicio de la semana; días no laborables; y lista de festivos por año. **Cargar festivos oficiales** trae los del país y año elegidos (Colombia según la Ley 51 de 1983 e incluye, desde 2027, el 9 de julio de la Ley 2578 de 2026; México según el artículo 74 de la Ley Federal del Trabajo; España, solo los nacionales). Se pueden editar, quitar o añadir festivos propios. Los festivos y días no laborables se sombrean en el Gantt y la vida remanente de cada tarea indica también los días hábiles.
+4. **Alertas y tarjetas**: con cuántos días de anticipación se marca una tarea como «Pronto» y si las tarjetas muestran la vida remanente (⏳).
+5. **Datos y copias de seguridad**: espacio usado, fecha de la última copia, recordatorio de copia (la cabecera muestra «Copia pendiente» cuando toca) y accesos a descargar o importar una copia.
 
 ### Informes
 

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
-  subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife
+  subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife,
+  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -345,4 +346,32 @@ test("vida del tablero y vida remanente de una tarea", () => {
   assert.equal(taskLife(board, { due: "2027-01-03" }, "2026-12-10").margin, -3);
   assert.equal(taskLife(board, {}, "2026-12-10").margin, null);
   assert.equal(taskLife({}, { due: "2026-12-20" }, "2026-12-10"), null);
+});
+
+test("calendario: Pascua y festivos de Colombia 2027 (Ley 51 de 1983 y Ley 2578 de 2026)", () => {
+  assert.equal(easterSunday(2026), "2026-04-05");
+  assert.equal(easterSunday(2027), "2027-03-28");
+  const dates = holidaysFor("CO", 2027).map((item) => item.date.slice(5));
+  assert.deepEqual(dates, ["01-01", "01-11", "03-22", "03-25", "03-26", "05-01", "05-10", "05-31", "06-07", "07-05", "07-12", "07-20", "08-07", "08-16", "10-18", "11-01", "11-15", "12-08", "12-25"]);
+  assert.equal(holidaysFor("CO", 2026).length, 18);
+  assert.deepEqual(holidaysFor("MX", 2026).map((item) => item.date.slice(5)), ["01-01", "02-02", "03-16", "05-01", "09-16", "11-16", "12-25"]);
+  assert.equal(holidaysFor("CUSTOM", 2026).length, 0);
+});
+
+test("calendario: días hábiles con fin de semana y festivos", () => {
+  const calendar = { weekend: [6, 0], holidays: [{ date: "2027-01-11", name: "Reyes" }] };
+  assert.equal(isWorkingDay("2027-01-09", calendar), false);
+  assert.equal(isWorkingDay("2027-01-11", calendar), false);
+  assert.equal(isWorkingDay("2027-01-12", calendar), true);
+  assert.equal(workingDaysBetween("2027-01-08", "2027-01-15", calendar), 4);
+  assert.equal(mergeHolidays([{ date: "2027-01-11", name: "Propio" }], [{ date: "2027-01-11", name: "Reyes" }, { date: "2027-01-01", name: "Año" }]).map((item) => item.name).join(","), "Año,Propio");
+});
+
+test("configuración: se crea una vez y conserva icono y tipo de letra previos", () => {
+  const data = { appIcon: "note", activeId: "1", boards: [{ id: "1", font: "Arial", tasks: [] }] };
+  assert.equal(prepareSettings(data), true);
+  assert.equal(data.settings.appIcon, "note");
+  assert.equal(data.settings.font, "Arial");
+  assert.equal(data.settings.calendar.country, "CO");
+  assert.equal(prepareSettings(data), false);
 });

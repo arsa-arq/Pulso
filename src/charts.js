@@ -1,7 +1,7 @@
 // Vistas del dashboard: burndown, burnup, CFD, roadmap y Gantt.
 import { get, element, button } from "./dom.js";
 import {
-  boardStages, daysBetween, dependencyLinks, durationNumber, initials, localDate, nestedOrder, normalize, parentTask, shiftDate, sprintTimeline, statusLabels, taskProgress, taskStatus
+  boardStages, daysBetween, isWorkingDay, dependencyLinks, durationNumber, initials, localDate, nestedOrder, normalize, parentTask, shiftDate, sprintTimeline, statusLabels, taskProgress, taskStatus
 } from "./model.js";
 
 const chartColors = ["#6346ca", "#087c71", "#b05b14", "#216bbb", "#bd4576", "#617d22", "#7052a0"];
@@ -174,6 +174,8 @@ const shortDate = { format: (date) => shortDateFormat.format(date).replace(" de 
 const fullDate = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", year: "numeric" });
 const asDate = (value) => new Date(value + "T00:00:00");
 
+let ganttCalendar = null;
+const weekStartOf = () => Number(ganttCalendar?.weekStart ?? 1);
 function ganttSegments(origin, days, unit) {
   const segments = [];
   let current;
@@ -185,7 +187,7 @@ function ganttSegments(origin, days, unit) {
       key = offset;
       label = String(date.getDate());
     } else if (unit === "week") {
-      const monday = shiftDate(origin, offset - (date.getDay() + 6) % 7);
+      const monday = shiftDate(origin, offset - (date.getDay() - weekStartOf() + 7) % 7);
       key = monday;
       label = shortDate.format(asDate(monday)).replace(".", "");
     } else if (unit === "month") {
@@ -200,7 +202,8 @@ function ganttSegments(origin, days, unit) {
     }
     if (current?.key === key) current.length++;
     else {
-      current = { key, label, start: offset, length: 1, weekend: unit === "day" && (date.getDay() === 0 || date.getDay() === 6) };
+      current = { key, label, start: offset, length: 1, weekend: unit === "day" && !isWorkingDay(shiftDate(origin, offset), ganttCalendar),
+        holiday: unit === "day" ? ganttCalendar?.holidays?.find((item) => item.date === shiftDate(origin, offset))?.name ?? "" : "" };
       segments.push(current);
     }
   }
@@ -229,7 +232,8 @@ function ganttLegend() {
   return legend;
 }
 
-export function renderGantt(board, { openTask, reschedule }) {
+export function renderGantt(board, { openTask, reschedule, calendar }) {
+  ganttCalendar = calendar ?? null;
   const panel = get("report-content");
   if (ganttView.boardId !== board.id) ganttView = { ...ganttView, boardId: board.id, owner: "", scroll: null };
   const zoom = ganttZooms.get(ganttView.zoom);
@@ -237,7 +241,7 @@ export function renderGantt(board, { openTask, reschedule }) {
     const scroller = panel.querySelector(".gx-scroll");
     if (scroller) ganttView.scroll = scroller.scrollLeft;
     panel.replaceChildren();
-    renderGantt(board, { openTask, reschedule });
+    renderGantt(board, { openTask, reschedule, calendar });
     if (focusSelector) panel.querySelector(focusSelector)?.focus();
   };
 
@@ -318,7 +322,7 @@ export function renderGantt(board, { openTask, reschedule }) {
   first = shiftDate(first, ganttView.zoom === "day" ? -3 : -7);
   last = shiftDate(last, ganttView.zoom === "day" ? 10 : ganttView.zoom === "week" ? 21 : 45);
   const firstDate = asDate(first);
-  if (ganttView.zoom === "day" || ganttView.zoom === "week") first = shiftDate(first, -((firstDate.getDay() + 6) % 7));
+  if (ganttView.zoom === "day" || ganttView.zoom === "week") first = shiftDate(first, -((firstDate.getDay() - weekStartOf() + 7) % 7));
   else first = localDate(new Date(firstDate.getFullYear(), ganttView.zoom === "quarter" ? Math.floor(firstDate.getMonth() / 3) * 3 : firstDate.getMonth(), 1));
   const dayWidth = zoom.width;
   const leftRem = matchMedia("(max-width: 540px)").matches ? 10.5 : matchMedia("(max-width: 900px)").matches ? 15
@@ -335,6 +339,17 @@ export function renderGantt(board, { openTask, reschedule }) {
   gantt.style.setProperty("--gx-today", offset(today) + dayWidth / 2 + "px");
   gantt.style.setProperty("--gx-weekend-offset", -((asDate(first).getDay() + 6) % 7) * dayWidth + "px");
   gantt.classList.add("gx-zoom-" + ganttView.zoom);
+  if (ganttView.zoom === "day" || ganttView.zoom === "week") {
+    const stops = [];
+    for (let index = 0; index < days; index++) {
+      const date = shiftDate(first, index);
+      if (isWorkingDay(date, ganttCalendar)) continue;
+      const holiday = ganttCalendar?.holidays?.some((item) => item.date === date);
+      const color = holiday ? "#fdeee3" : "#f3f2fa";
+      stops.push(`transparent ${index * dayWidth}px`, `${color} ${index * dayWidth}px ${(index + 1) * dayWidth}px`, `transparent ${(index + 1) * dayWidth}px`);
+    }
+    gantt.style.setProperty("--gx-nonworking", stops.length ? `linear-gradient(90deg, ${stops.join(", ")})` : "none");
+  }
   const scroller = element("div", "gx-scroll");
   scroller.tabIndex = 0;
   scroller.setAttribute("role", "region");
@@ -347,7 +362,8 @@ export function renderGantt(board, { openTask, reschedule }) {
   for (const unit of zoom.tiers) {
     const tier = element("div", "gx-tier");
     for (const segment of ganttSegments(first, days, unit)) {
-      const cell = element("span", segment.weekend ? "gx-weekend-label" : "", segment.label);
+      const cell = element("span", segment.holiday ? "gx-weekend-label gx-holiday-label" : segment.weekend ? "gx-weekend-label" : "", segment.label);
+      if (segment.holiday) cell.title = "Festivo: " + segment.holiday;
       cell.style.width = segment.length * dayWidth + "px";
       tier.append(cell);
     }

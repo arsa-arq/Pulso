@@ -26,6 +26,7 @@
       </div>
       <span id="local" class="local">Guardado en este navegador</span>
       <div class="top-actions" role="group" aria-label="Menú">
+        <button id="open-settings" class="quiet" type="button" aria-label="Configuración general" title="Configuración general"><span class="icon" aria-hidden="true">⚙︎</span></button>
         <button id="menu-toggle" class="quiet" type="button" aria-controls="sidebar" aria-expanded="true" aria-label="Mostrar u ocultar el menú de tableros" title="Tableros"><span class="icon icon-menu" aria-hidden="true">☰</span></button>
       </div>
     </div>
@@ -242,6 +243,74 @@
       <div id="report-body"></div>
     </div>
   </dialog>
+  <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-heading">
+    <form id="settings-form">
+      <header class="dialog-heading"><h2 id="settings-heading">Configuración general</h2><button type="button" class="quiet close" aria-label="Cerrar">×</button></header>
+      <details class="board-settings" data-settings="general" open>
+        <summary>1. General</summary>
+        <label>Nombre de la organización<input name="organization" maxlength="80" placeholder="Aparece en los informes"></label>
+        <label id="icon-settings">Icono de Pulso
+          <select name="appIcon">
+            <option value="wave">Onda sonora</option>
+            <option value="note">Nota musical</option>
+            <option value="equalizer">Ecualizador</option>
+          </select>
+          <img id="icon-preview" class="brand-mark" alt="" width="29" height="29">
+        </label>
+      </details>
+      <details class="board-settings" data-settings="appearance">
+        <summary>2. Apariencia</summary>
+        <div class="fields">
+          <label>Menú lateral desplegado<input type="color" name="sidebarColor"></label>
+          <label>Menú lateral oculto (barra de iconos)<input type="color" name="railColor"></label>
+        </div>
+        <div class="color-preview" aria-hidden="true"><span id="preview-sidebar">Menú desplegado</span><span id="preview-rail">⚙︎ ▤ ↓</span></div>
+        <div id="font-settings">
+          <label>Tipo de letra de la aplicación<select name="font"><option value="Consolas">Consolas</option></select></label>
+          <button type="button" id="load-fonts" class="quiet">Cargar fuentes del sistema</button>
+          <p id="font-status" role="status"></p>
+        </div>
+        <label>Tamaño del texto<select name="textSize"><option value="compact">Compacto</option><option value="normal">Normal</option></select></label>
+        <button type="button" id="reset-appearance" class="quiet">Restablecer apariencia</button>
+      </details>
+      <details class="board-settings" data-settings="calendar">
+        <summary>3. Calendario y festivos</summary>
+        <div class="fields">
+          <label>Calendario<select name="country"></select></label>
+          <label>La semana empieza el<select name="weekStart"><option value="1">Lunes</option><option value="0">Domingo</option></select></label>
+        </div>
+        <fieldset class="weekend-days"><legend>Días no laborables</legend><div id="weekend-days"></div></fieldset>
+        <div class="holiday-tools">
+          <label>Año<select id="holiday-year"></select></label>
+          <button type="button" id="load-holidays" class="quiet">Cargar festivos oficiales</button>
+        </div>
+        <p id="holiday-status" class="field-hint" role="status"></p>
+        <ul id="holiday-list" class="holiday-list"></ul>
+        <div class="inline-add holiday-add">
+          <input type="date" id="holiday-date" aria-label="Fecha del festivo">
+          <input id="holiday-name" maxlength="80" placeholder="Nombre del festivo" aria-label="Nombre del festivo">
+          <button type="button" id="add-holiday" class="quiet">＋ Añadir</button>
+        </div>
+        <small class="field-hint">Los días festivos y no laborables se marcan en el Gantt y se descuentan en los días hábiles de cada tarea.</small>
+      </details>
+      <details class="board-settings" data-settings="alerts">
+        <summary>4. Alertas y tarjetas</summary>
+        <label>Marcar «Pronto» cuando falten (días)<input type="number" name="soonDays" min="0" max="30" step="1"></label>
+        <label class="quick-check"><input type="checkbox" name="showLife"> Mostrar la vida remanente (⏳) en las tarjetas</label>
+      </details>
+      <details class="board-settings" data-settings="data">
+        <summary>5. Datos y copias de seguridad</summary>
+        <p id="settings-storage" class="field-hint"></p>
+        <label>Recordar descargar una copia cada (días, 0 = nunca)<input type="number" name="reminderDays" min="0" max="365" step="1"></label>
+        <div class="settings-data-actions">
+          <button type="button" id="settings-export" class="quiet">↓ Descargar copia ahora</button>
+          <button type="button" id="settings-import" class="quiet">↑ Importar copia</button>
+        </div>
+      </details>
+      <p id="settings-error" role="alert"></p>
+      <footer class="dialog-actions"><button class="primary">Guardar configuración</button></footer>
+    </form>
+  </dialog>
   <dialog id="board-dialog" aria-labelledby="board-heading">
     <form id="board-form">
       <header class="dialog-heading"><h2 id="board-heading"></h2><button type="button" class="quiet close" aria-label="Cerrar">×</button></header>
@@ -256,19 +325,6 @@
         </div>
         <small class="field-hint">Cada tarea muestra cuánta vida le queda al tablero después de su vencimiento.</small>
       </fieldset>
-      <div id="font-settings" hidden>
-        <label>Tipo de letra<select name="font"><option value="Consolas">Consolas</option></select></label>
-        <button type="button" id="load-fonts" class="quiet">Cargar fuentes del sistema</button>
-        <p id="font-status" role="status"></p>
-      </div>
-      <label id="icon-settings" hidden>Icono de Pulso
-        <select name="appIcon">
-          <option value="wave">Onda sonora</option>
-          <option value="note">Nota musical</option>
-          <option value="equalizer">Ecualizador</option>
-        </select>
-        <img id="icon-preview" class="brand-mark" alt="" width="29" height="29">
-      </label>
       </details>
       <details id="stage-settings" class="board-settings" hidden>
         <summary>Estados de las tareas</summary>

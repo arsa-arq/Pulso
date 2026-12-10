@@ -4,7 +4,7 @@ import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
   stageDelays, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nextSprint, nameTaken, dependencyOptions, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
-  checklistProgress, cleanChecklist, shareOwners, managementReport, healthLabels, boardLife, taskLife, isTopLevel, parentTask, subtaskProgress, subtasksOf
+  checklistProgress, cleanChecklist, shareOwners, managementReport, healthLabels, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { renderGantt, renderRoadmap, renderSprintChart } from "./charts.js";
@@ -12,6 +12,9 @@ const daysUntil = (from, to) => Math.max(0, Math.round((Date.parse(to + "T00:00:
 const shortDay = (value) => dateFormat.format(new Date(value + "T00:00:00"));
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const taskDialog = get("task-dialog");
+const settingsDialog = get("settings-dialog");
+const settingsForm = get("settings-form");
+const appSettings = () => workspace?.settings ?? defaultSettings;
 const taskForm = get("task-form");
 const boardDialog = get("board-dialog");
 const boardForm = get("board-form");
@@ -77,6 +80,21 @@ async function checkStorage(dataSize) {
       warning = `El espacio del navegador para Pulso está al ${Math.round(estimate.usage / estimate.quota * 100)} %. Descarga una copia de los tableros.`;
     }
   }
+  const backups = appSettings().backups;
+  const reminder = Number(backups.reminderDays ?? 0);
+  if (!warning && reminder > 0) {
+    const today = localDate(new Date());
+    const due = !backups.lastExport || daysUntil(backups.lastExport, today) >= reminder;
+    if (due) {
+      text += " · Copia pendiente";
+      warning = backups.lastExport ? `Han pasado ${daysUntil(backups.lastExport, today)} días desde la última copia. Descarga una copia de los tableros.`
+        : "Aún no has descargado una copia de los tableros.";
+      label.textContent = text;
+      label.classList.add("local-warning");
+      label.title = warning;
+      return;
+    }
+  }
   label.textContent = text;
   label.classList.toggle("local-warning", Boolean(warning));
   label.title = warning;
@@ -124,8 +142,10 @@ function commit(update) {
     next = structuredClone(workspace);
     observeHistory(next, now);
     prepareSprints(next);
+    prepareSettings(next);
     update(next);
     shareOwners(next);
+    prepareSettings(next);
     recordSprintWork(next, now);
   } catch {
     get("status").textContent = "No se guardó el cambio porque los datos cambiaron. Recarga la página e inténtalo de nuevo.";
@@ -276,7 +296,7 @@ function card(task, stage, today, stageTasks) {
   node.append(element("span", "card-title", task.title));
   if (task.blocked) node.append(element("span", "task-blocked", "Bloqueada · " + task.blocked));
   const meta = element("span", "meta");
-  const state = dueState(task, stage, today);
+  const state = dueState(task, stage, today, Number(appSettings().alerts.soonDays ?? 2));
   if (task.due) {
     const date = element("time", "badge due" + (state ? " due-" + state : ""));
     date.dateTime = task.due;
@@ -293,7 +313,7 @@ function card(task, stage, today, stageTasks) {
   }
   if (task.points !== "" && task.points != null) meta.append(element("span", "badge", task.points + " pts"));
   if (task.epic) meta.append(element("span", "badge badge-epic", task.epic));
-  const lifeInfo = !state || state !== "done" ? taskLife(board, task, today) : null;
+  const lifeInfo = appSettings().alerts.showLife !== false && state !== "done" ? taskLife(board, task, today) : null;
   if (lifeInfo?.margin != null) {
     const late = lifeInfo.margin < 0;
     const badge = element("span", "badge badge-life" + (late ? " badge-life-late" : ""), `⏳ ${lifeInfo.margin} d`);
@@ -499,7 +519,7 @@ function renderDashboard(board) {
   document.body.classList.toggle("gantt-wide", reportView === "gantt" && get("dashboard").open);
   get("report-content").replaceChildren();
   if (reportView === "roadmap") renderRoadmap(board);
-  else if (reportView === "gantt") renderGantt(board, { openTask, reschedule: rescheduleTask });
+  else if (reportView === "gantt") renderGantt(board, { openTask, reschedule: rescheduleTask, calendar: appSettings().calendar });
   else if (reportView !== "kanban") renderSprintChart(board, sprint, reportView);
   const today = localDate(new Date());
   get("dashboard-board").textContent = board.name;
@@ -722,10 +742,10 @@ function renderSidebar(activeBoard, today) {
 
 function render(focusStage = false) {
   const board = currentBoard();
-  const icon = appIconSource(workspace.appIcon);
+  const icon = appIconSource(appSettings().appIcon);
   get("app-mark").src = icon;
   get("app-favicon").href = icon;
-  document.documentElement.style.setProperty("--board-font", CSS.escape(board.font || "Consolas") + ", Consolas, monospace");
+  applyAppearance(appSettings());
   const stages = boardStages(board);
   if (!stages.some((stage) => stage.id === activeStage)) activeStage = stages[0].id;
   const filters = currentFilters(board);
@@ -970,7 +990,8 @@ function updateTaskLife() {
     hint.classList.add("life-late");
     hint.textContent = `${lifeText} Esta tarea vence ${plural(-margin, "día")} después del fin del tablero.`;
   } else {
-    hint.textContent = `${lifeText} Vida remanente al vencer esta tarea: ${plural(margin, "día")}.`;
+    const working = workingDaysBetween(taskForm.elements.due.value, life.end, appSettings().calendar);
+    hint.textContent = `${lifeText} Vida remanente al vencer esta tarea: ${plural(margin, "día")} (${working} ${working === 1 ? "hábil" : "hábiles"}).`;
   }
 }
 taskForm.elements.due.addEventListener("input", updateTaskLife);
@@ -1463,7 +1484,7 @@ boardForm.addEventListener("invalid", (event) => {
 
 function populateFonts(selected) {
   const options = [...new Set(["Consolas", ...systemFonts, selected])];
-  boardForm.elements.font.replaceChildren(...options.map((name) => new Option(name, name, false, name === selected)));
+  settingsForm.elements.font.replaceChildren(...options.map((name) => new Option(name, name, false, name === selected)));
 }
 
 get("load-fonts").addEventListener("click", async () => {
@@ -1475,7 +1496,7 @@ get("load-fonts").addEventListener("click", async () => {
   try {
     const fonts = await window.queryLocalFonts();
     systemFonts = [...new Set(fonts.map((font) => font.family))].sort((a, b) => a.localeCompare(b));
-    populateFonts(boardForm.elements.font.value || "Consolas");
+    populateFonts(settingsForm.elements.font.value || "Consolas");
     status.textContent = systemFonts.length ? "Fuentes del sistema disponibles." : "No se encontraron fuentes adicionales.";
   } catch {
     status.textContent = "No se pudo acceder a las fuentes del sistema. Revisa el permiso del navegador.";
@@ -1492,12 +1513,6 @@ function openBoard(configure) {
   boardForm.elements.end.setCustomValidity("");
   // En un tablero nuevo el periodo de vida es obligatorio; en los existentes se puede completar después.
   boardForm.elements.start.required = boardForm.elements.end.required = !configure;
-  get("font-settings").hidden = !configure;
-  get("icon-settings").hidden = !configure;
-  boardForm.elements.appIcon.value = appIcons.has(workspace.appIcon) ? workspace.appIcon : "wave";
-  get("icon-preview").src = appIconSource(boardForm.elements.appIcon.value);
-  get("font-status").textContent = "";
-  populateFonts(configure ? currentBoard().font || "Consolas" : "Consolas");
   get("board-heading").textContent = configure ? "Configurar tablero" : "Nuevo tablero";
   get("board-error").textContent = "";
   get("stage-settings").hidden = !configure;
@@ -1562,7 +1577,7 @@ get("delete-task").addEventListener("click", () => {
   taskDialog.close();
   get("new-task").focus();
 });
-boardForm.elements.appIcon.addEventListener("change", (event) => {
+settingsForm.elements.appIcon.addEventListener("change", (event) => {
   get("icon-preview").src = appIconSource(event.target.value);
 });
 boardForm.addEventListener("submit", (event) => {
@@ -1624,8 +1639,6 @@ boardForm.addEventListener("submit", (event) => {
           if (task.owner) task.owner = renamedOwners.get(normalize(task.owner)) ?? task.owner;
         }
       }
-      board.font = boardForm.elements.font.value || "Consolas";
-      next.appIcon = boardForm.elements.appIcon.value;
       board.stages = stages;
     } else {
       const board = newBoard(name, localDate(new Date()));
@@ -1802,7 +1815,14 @@ function downloadWorkspace(name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-get("export").addEventListener("click", () => downloadWorkspace("pulso-tableros"));
+function exportWorkspace() {
+  commit((next) => {
+    next.settings.backups.lastExport = localDate(new Date());
+  });
+  downloadWorkspace("pulso-tableros");
+  render();
+}
+get("export").addEventListener("click", exportWorkspace);
 get("import").addEventListener("click", () => get("import-file").click());
 get("import-file").addEventListener("change", async (event) => {
   const [file] = event.target.files;
@@ -1888,6 +1908,7 @@ function renderReport() {
   picker.value = workspace.boards.some((board) => board.id === chosen) ? chosen : "";
   const projects = picker.value ? full.projects.filter((project) => project.id === picker.value) : full.projects;
   const totals = picker.value ? managementReport({ boards: workspace.boards.filter((board) => board.id === picker.value) }, today).totals : full.totals;
+  get("report-heading").textContent = appSettings().organization ? `Informe gerencial · ${appSettings().organization}` : "Informe gerencial";
   get("report-date").textContent = "Corte al " + dateFormat.format(new Date(today + "T00:00:00")) + (picker.value ? "" : ` · ${totals.projects} ${totals.projects === 1 ? "proyecto" : "proyectos"}`);
   const body = get("report-body");
   body.replaceChildren();
@@ -2018,3 +2039,219 @@ function renderRail(activeBoard) {
   rail.replaceChildren(expand, boards, actions);
   if (focused) rail.querySelector(`[data-rail="${CSS.escape(focused)}"]`)?.focus();
 }
+
+
+// Configuración general de la aplicación: apariencia, calendario, alertas y copias.
+function readableInk(hex) {
+  const value = parseInt(String(hex).replace("#", ""), 16);
+  if (!Number.isFinite(value)) return "#1d2433";
+  const channel = (shift) => {
+    const c = ((value >> shift) & 255) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+  return luminance > 0.36 ? "#16241e" : "#f2f7f4";
+}
+
+function applyAppearance(settings) {
+  const root = document.documentElement.style;
+  root.setProperty("--board-font", CSS.escape(settings.font || "Consolas") + ", Consolas, monospace");
+  root.setProperty("--app-side-bg", settings.sidebarColor || defaultSettings.sidebarColor);
+  root.setProperty("--app-side-ink", readableInk(settings.sidebarColor || defaultSettings.sidebarColor));
+  root.setProperty("--app-rail-bg", settings.railColor || defaultSettings.railColor);
+  root.setProperty("--app-rail-ink", readableInk(settings.railColor || defaultSettings.railColor));
+  document.documentElement.classList.toggle("text-normal", settings.textSize === "normal");
+}
+
+let settingsDraft;
+const holidayFormat = new Intl.DateTimeFormat("es", { weekday: "short", day: "numeric", month: "short" });
+const weekdayNames = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+
+function renderWeekend() {
+  const box = get("weekend-days");
+  box.replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map((day) => {
+    const label = element("label", "quick-check", "");
+    const input = element("input");
+    input.type = "checkbox";
+    input.checked = settingsDraft.calendar.weekend.includes(day);
+    input.addEventListener("change", () => {
+      const days = new Set(settingsDraft.calendar.weekend);
+      if (input.checked) days.add(day);
+      else days.delete(day);
+      settingsDraft.calendar.weekend = [...days];
+    });
+    label.append(input, weekdayNames[day]);
+    return label;
+  }));
+}
+
+function renderHolidays(focusDate) {
+  const list = get("holiday-list");
+  const year = get("holiday-year").value;
+  const items = settingsDraft.calendar.holidays.filter((item) => item.date.startsWith(year));
+  list.replaceChildren(...items.map((item) => {
+    const row = element("li", "holiday-item");
+    const date = element("time", "", holidayFormat.format(new Date(item.date + "T00:00:00")).replace(/\./g, ""));
+    date.dateTime = item.date;
+    const name = element("input", "holiday-name");
+    name.value = item.name;
+    name.maxLength = 80;
+    name.setAttribute("aria-label", "Nombre del festivo del " + shortDay(item.date));
+    name.addEventListener("input", () => { item.name = name.value; });
+    const remove = button("quiet check-remove", "×", () => {
+      settingsDraft.calendar.holidays = settingsDraft.calendar.holidays.filter((entry) => entry !== item);
+      renderHolidays();
+      get("holiday-date").focus();
+    });
+    remove.setAttribute("aria-label", "Quitar festivo del " + shortDay(item.date));
+    remove.title = "Quitar festivo";
+    row.append(date, name, remove);
+    if (item.date === focusDate) setTimeout(() => name.focus());
+    return row;
+  }));
+  const total = items.length;
+  get("holiday-status").textContent = total ? `${total} ${total === 1 ? "festivo" : "festivos"} en ${year}.` : `Sin festivos registrados en ${year}.`;
+}
+
+function renderColorPreview() {
+  const side = get("preview-sidebar");
+  const rail = get("preview-rail");
+  side.style.background = settingsForm.elements.sidebarColor.value;
+  side.style.color = readableInk(settingsForm.elements.sidebarColor.value);
+  rail.style.background = settingsForm.elements.railColor.value;
+  rail.style.color = readableInk(settingsForm.elements.railColor.value);
+}
+
+function fillSettingsForm() {
+  const form = settingsForm.elements;
+  form.organization.value = settingsDraft.organization ?? "";
+  form.appIcon.value = appIcons.has(settingsDraft.appIcon) ? settingsDraft.appIcon : "wave";
+  get("icon-preview").src = appIconSource(form.appIcon.value);
+  form.sidebarColor.value = settingsDraft.sidebarColor;
+  form.railColor.value = settingsDraft.railColor;
+  populateFonts(settingsDraft.font || "Consolas");
+  get("font-status").textContent = "";
+  form.textSize.value = settingsDraft.textSize === "normal" ? "normal" : "compact";
+  form.country.replaceChildren(...Object.entries(calendarCountries).map(([code, name]) => new Option(name, code)));
+  form.country.value = settingsDraft.calendar.country in calendarCountries ? settingsDraft.calendar.country : "CUSTOM";
+  form.weekStart.value = String(settingsDraft.calendar.weekStart ?? 1);
+  const year = new Date().getFullYear();
+  get("holiday-year").replaceChildren(...[year - 1, year, year + 1, year + 2].map((value) => new Option(String(value), String(value), false, value === year)));
+  get("holiday-year").value = String(year);
+  form.soonDays.value = settingsDraft.alerts.soonDays ?? 2;
+  form.showLife.checked = settingsDraft.alerts.showLife !== false;
+  form.reminderDays.value = settingsDraft.backups.reminderDays ?? 7;
+  const last = settingsDraft.backups.lastExport;
+  get("settings-storage").textContent = `${get("local").textContent.replace(" · Copia pendiente", "")}. ${last ? "Última copia descargada: " + shortDay(last) + "." : "Aún no se ha descargado ninguna copia."}`;
+  renderWeekend();
+  renderHolidays();
+  renderColorPreview();
+}
+
+function openSettings() {
+  settingsDraft = structuredClone(appSettings());
+  settingsDraft.calendar ??= structuredClone(defaultSettings.calendar);
+  settingsDraft.alerts ??= { ...defaultSettings.alerts };
+  settingsDraft.backups ??= { ...defaultSettings.backups };
+  get("settings-error").textContent = "";
+  for (const section of settingsForm.querySelectorAll("details")) section.open = section.dataset.settings === "general";
+  fillSettingsForm();
+  settingsDialog.showModal();
+}
+
+function loadOfficialHolidays() {
+  const country = settingsForm.elements.country.value;
+  const year = Number(get("holiday-year").value);
+  if (country === "CUSTOM") {
+    get("holiday-status").textContent = "El calendario personalizado no trae festivos precargados: añádelos abajo.";
+    return;
+  }
+  const before = settingsDraft.calendar.holidays.length;
+  settingsDraft.calendar.holidays = mergeHolidays(settingsDraft.calendar.holidays, holidaysFor(country, year));
+  renderHolidays();
+  const added = settingsDraft.calendar.holidays.length - before;
+  get("holiday-status").textContent = added ? `Se cargaron ${added} festivos de ${calendarCountries[country]} para ${year}. Puedes editarlos o quitarlos.`
+    : `Los festivos de ${calendarCountries[country]} para ${year} ya estaban cargados.`;
+}
+
+get("open-settings").addEventListener("click", openSettings);
+settingsDialog.querySelector(".close").addEventListener("click", () => settingsDialog.close());
+for (const name of ["sidebarColor", "railColor"]) settingsForm.elements[name].addEventListener("input", renderColorPreview);
+get("reset-appearance").addEventListener("click", () => {
+  settingsForm.elements.sidebarColor.value = defaultSettings.sidebarColor;
+  settingsForm.elements.railColor.value = defaultSettings.railColor;
+  populateFonts(defaultSettings.font);
+  settingsForm.elements.textSize.value = defaultSettings.textSize;
+  renderColorPreview();
+});
+settingsForm.elements.country.addEventListener("change", () => {
+  if (settingsForm.elements.country.value !== "CUSTOM" && !settingsDraft.calendar.holidays.some((item) => item.date.startsWith(get("holiday-year").value))) loadOfficialHolidays();
+});
+get("holiday-year").addEventListener("change", () => renderHolidays());
+get("load-holidays").addEventListener("click", loadOfficialHolidays);
+function addHoliday() {
+  const date = get("holiday-date").value;
+  const name = get("holiday-name").value.trim();
+  if (!date) {
+    get("holiday-status").textContent = "Elige la fecha del festivo.";
+    get("holiday-date").focus();
+    return;
+  }
+  if (settingsDraft.calendar.holidays.some((item) => item.date === date)) {
+    get("holiday-status").textContent = "Esa fecha ya está registrada como festivo.";
+    return;
+  }
+  settingsDraft.calendar.holidays = mergeHolidays(settingsDraft.calendar.holidays, [{ date, name: name || "Festivo" }]);
+  get("holiday-year").value = date.slice(0, 4);
+  if (get("holiday-year").value !== date.slice(0, 4)) get("holiday-year").append(new Option(date.slice(0, 4), date.slice(0, 4), true, true));
+  get("holiday-date").value = "";
+  get("holiday-name").value = "";
+  renderHolidays();
+  get("holiday-status").textContent = `Se añadió el festivo del ${shortDay(date)}.`;
+  get("holiday-date").focus();
+}
+get("add-holiday").addEventListener("click", addHoliday);
+get("holiday-name").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  addHoliday();
+});
+get("settings-export").addEventListener("click", () => {
+  exportWorkspace();
+  settingsDraft.backups.lastExport = localDate(new Date());
+  get("settings-storage").textContent = "Copia descargada hoy.";
+});
+get("settings-import").addEventListener("click", () => {
+  settingsDialog.close();
+  get("import").click();
+});
+settingsForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = settingsForm.elements;
+  const soonDays = Math.min(30, Math.max(0, Math.round(Number(form.soonDays.value) || 0)));
+  const reminderDays = Math.min(365, Math.max(0, Math.round(Number(form.reminderDays.value) || 0)));
+  const settings = {
+    ...settingsDraft,
+    organization: form.organization.value.trim(),
+    appIcon: form.appIcon.value,
+    sidebarColor: form.sidebarColor.value,
+    railColor: form.railColor.value,
+    font: form.font.value || "Consolas",
+    textSize: form.textSize.value,
+    calendar: { ...settingsDraft.calendar, country: form.country.value, weekStart: Number(form.weekStart.value),
+      holidays: settingsDraft.calendar.holidays.map((item) => ({ date: item.date, name: item.name.trim() || "Festivo" })) },
+    alerts: { ...settingsDraft.alerts, soonDays, showLife: form.showLife.checked },
+    backups: { ...settingsDraft.backups, reminderDays }
+  };
+  if (!commit((next) => {
+    settings.backups.lastExport = next.settings?.backups?.lastExport || settings.backups.lastExport;
+    next.settings = settings;
+    next.appIcon = settings.appIcon;
+  })) {
+    get("settings-error").textContent = get("status").textContent;
+    return;
+  }
+  settingsDialog.close();
+  render();
+  get("open-settings").focus();
+});

@@ -150,7 +150,8 @@ export function prepareWorkspace(data, now = new Date().toISOString()) {
   const tasksObserved = observeHistory(data, now);
   const scopeObserved = recordSprintWork(data, now);
   const ownersShared = shareOwners(data);
-  return ownersShared || sprintsMigrated || firstSprintAdded || weekOneAssigned || tasksObserved || scopeObserved;
+  const settingsPrepared = prepareSettings(data);
+  return ownersShared || settingsPrepared || sprintsMigrated || firstSprintAdded || weekOneAssigned || tasksObserved || scopeObserved;
 }
 
 export function normalize(value) {
@@ -312,12 +313,12 @@ export function placeTask(board, taskId, beforeId) {
   return task;
 }
 
-export function dueState(task, stage, today) {
+export function dueState(task, stage, today, soonDays = 2) {
   if (!task.due) return "";
   if (stage?.complete) return "done";
   if (task.due < today) return "late";
   const limit = new Date(today + "T00:00:00");
-  limit.setDate(limit.getDate() + 2);
+  limit.setDate(limit.getDate() + soonDays);
   return task.due <= localDate(limit) ? "soon" : "";
 }
 
@@ -564,4 +565,141 @@ export function taskLife(board, task, today) {
   const life = boardLife(board, today);
   if (!life || !task?.due) return life ? { life, margin: null, daysToDue: null } : null;
   return { life, margin: daysBetween(task.due, life.end), daysToDue: daysBetween(today, task.due) };
+}
+
+// Configuración general de la aplicación.
+export const defaultSettings = {
+  organization: "",
+  appIcon: "wave",
+  sidebarColor: "#e8f5ee",
+  railColor: "#0e3b2e",
+  topColor: "#181b2c",
+  font: "Consolas",
+  textSize: "compact",
+  calendar: { country: "CO", weekStart: 1, weekend: [6, 0], holidays: [] },
+  alerts: { soonDays: 2, highlightBlocked: true },
+  backups: { reminderDays: 7, lastExport: "" }
+};
+
+export function prepareSettings(data) {
+  const before = JSON.stringify(data.settings ?? null);
+  const current = data.settings ?? {};
+  const activeBoard = data.boards?.find((board) => board.id === data.activeId) ?? data.boards?.[0];
+  const settings = {
+    ...structuredClone(defaultSettings),
+    ...current,
+    calendar: { ...structuredClone(defaultSettings.calendar), ...(current.calendar ?? {}) },
+    alerts: { ...defaultSettings.alerts, ...(current.alerts ?? {}) },
+    backups: { ...defaultSettings.backups, ...(current.backups ?? {}) }
+  };
+  if (!data.settings) {
+    // Primera vez: se conservan el icono y el tipo de letra que ya se usaban.
+    if (data.appIcon) settings.appIcon = data.appIcon;
+    if (activeBoard?.font) settings.font = activeBoard.font;
+    // El recordatorio de copia empieza a contar desde hoy.
+    settings.backups.lastExport = localDate(new Date());
+  }
+  if (!Array.isArray(settings.calendar.holidays)) settings.calendar.holidays = [];
+  if (!Array.isArray(settings.calendar.weekend)) settings.calendar.weekend = [6, 0];
+  data.settings = settings;
+  return JSON.stringify(settings) !== before;
+}
+
+export const calendarCountries = { CO: "Colombia", MX: "México", ES: "España (festivos nacionales)", CUSTOM: "Personalizado (sin festivos precargados)" };
+
+export function easterSunday(year) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+const isoDay = (year, month, day) => `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+const weekday = (date) => new Date(date + "T00:00:00Z").getUTCDay();
+const nextMonday = (date) => shiftDate(date, (8 - weekday(date)) % 7);
+const nthMonday = (year, month, n) => {
+  const first = isoDay(year, month, 1);
+  return shiftDate(nextMonday(first), (n - 1) * 7);
+};
+
+// Festivos oficiales precargados por país. Se pueden editar después en la configuración.
+export function holidaysFor(country, year) {
+  const easter = easterSunday(year);
+  const list = [];
+  const add = (date, name) => list.push({ date, name });
+  if (country === "CO") {
+    // Ley 51 de 1983 (traslado al lunes) y fechas fijas.
+    add(isoDay(year, 1, 1), "Año Nuevo");
+    add(nextMonday(isoDay(year, 1, 6)), "Día de los Reyes Magos");
+    add(nextMonday(isoDay(year, 3, 19)), "Día de San José");
+    add(shiftDate(easter, -3), "Jueves Santo");
+    add(shiftDate(easter, -2), "Viernes Santo");
+    add(isoDay(year, 5, 1), "Día del Trabajo");
+    add(shiftDate(easter, 43), "Ascensión del Señor");
+    add(shiftDate(easter, 64), "Corpus Christi");
+    add(shiftDate(easter, 71), "Sagrado Corazón");
+    add(nextMonday(isoDay(year, 6, 29)), "San Pedro y San Pablo");
+    // Ley 2578 de 2026: Nuestra Señora del Rosario de Chiquinquirá (9 de julio, con traslado al lunes).
+    if (year >= 2027) add(nextMonday(isoDay(year, 7, 9)), "Nuestra Señora del Rosario de Chiquinquirá");
+    add(isoDay(year, 7, 20), "Día de la Independencia");
+    add(isoDay(year, 8, 7), "Batalla de Boyacá");
+    add(nextMonday(isoDay(year, 8, 15)), "La Asunción de la Virgen");
+    add(nextMonday(isoDay(year, 10, 12)), "Día de la Diversidad Étnica y Cultural");
+    add(nextMonday(isoDay(year, 11, 1)), "Todos los Santos");
+    add(nextMonday(isoDay(year, 11, 11)), "Independencia de Cartagena");
+    add(isoDay(year, 12, 8), "Inmaculada Concepción");
+    add(isoDay(year, 12, 25), "Navidad");
+  } else if (country === "MX") {
+    // Ley Federal del Trabajo, artículo 74.
+    add(isoDay(year, 1, 1), "Año Nuevo");
+    add(nthMonday(year, 2, 1), "Día de la Constitución");
+    add(nthMonday(year, 3, 3), "Natalicio de Benito Juárez");
+    add(isoDay(year, 5, 1), "Día del Trabajo");
+    add(isoDay(year, 9, 16), "Día de la Independencia");
+    if ((year - 2024) % 6 === 0) add(isoDay(year, 10, 1), "Transmisión del Poder Ejecutivo Federal");
+    add(nthMonday(year, 11, 3), "Día de la Revolución");
+    add(isoDay(year, 12, 25), "Navidad");
+  } else if (country === "ES") {
+    add(isoDay(year, 1, 1), "Año Nuevo");
+    add(isoDay(year, 1, 6), "Epifanía del Señor");
+    add(shiftDate(easter, -2), "Viernes Santo");
+    add(isoDay(year, 5, 1), "Fiesta del Trabajo");
+    add(isoDay(year, 8, 15), "Asunción de la Virgen");
+    add(isoDay(year, 10, 12), "Fiesta Nacional de España");
+    add(isoDay(year, 11, 1), "Todos los Santos");
+    add(isoDay(year, 12, 6), "Día de la Constitución");
+    add(isoDay(year, 12, 8), "Inmaculada Concepción");
+    add(isoDay(year, 12, 25), "Natividad del Señor");
+  }
+  return list.sort((left, right) => left.date.localeCompare(right.date));
+}
+
+export function mergeHolidays(current, added) {
+  const byDate = new Map((current ?? []).map((item) => [item.date, item]));
+  for (const item of added) if (!byDate.has(item.date)) byDate.set(item.date, item);
+  return [...byDate.values()].sort((left, right) => left.date.localeCompare(right.date));
+}
+
+export function isWorkingDay(date, calendar) {
+  if ((calendar?.weekend ?? [6, 0]).includes(weekday(date))) return false;
+  return !(calendar?.holidays ?? []).some((item) => item.date === date);
+}
+
+// Días hábiles desde el día siguiente a "from" hasta "to" (inclusive).
+export function workingDaysBetween(from, to, calendar) {
+  if (!from || !to || to <= from) return 0;
+  let count = 0;
+  for (let date = shiftDate(from, 1); date <= to; date = shiftDate(date, 1)) if (isWorkingDay(date, calendar)) count++;
+  return count;
 }
