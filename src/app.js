@@ -3,7 +3,7 @@ import { get, element, button } from "./dom.js";
 import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
-  stageDelays, statusEmail, storageKey, taskNeedsAttention, validateWorkspace, dateFormat
+  stageDelays, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, taskNeedsAttention, validateWorkspace, dateFormat
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { renderGantt, renderRoadmap, renderSprintChart } from "./charts.js";
@@ -133,29 +133,58 @@ function commit(update) {
 }
 
 
-function moveTask(boardId, taskId, stageId) {
+function moveTask(boardId, taskId, stageId, beforeId = null, focus = false) {
   let moved;
   let stage;
+  let changedStage;
   if (!commit((next) => {
     const board = next.boards.find((item) => item.id === boardId);
     moved = board?.tasks.find((item) => item.id === taskId);
     stage = board && boardStages(board).find((item) => item.id === stageId);
     if (!moved || !stage) throw new Error("La tarea o el estado ya no existe");
+    changedStage = moved.stage !== stage.id;
     recordStage(moved, stage.id, boardStages(board), moved.history);
+    if (beforeId !== taskId) placeTask(board, taskId, beforeId);
   })) return;
   activeStage = stage.id;
   render();
-  get("move-status").textContent = `«${moved.title}» se movió a «${stage.name}».`;
+  get("move-status").textContent = changedStage ? `«${moved.title}» se movió a «${stage.name}».` : `«${moved.title}» cambió de posición en «${stage.name}».`;
+  if (focus) document.querySelector(`.task-tile[data-task-id="${CSS.escape(taskId)}"] .drag-handle`)?.focus();
 }
 
-function enableDrag(handle, tile, { title, stageId, boardId, onDrop, onTap }) {
+function enableDrag(handle, tile, { title, stageId, boardId, onDrop, onTap, reorder = false, mouseOnly = false }) {
   let gesture;
+  let suppressClick = false;
+
+  function clearMarkers() {
+    gesture?.target?.classList.remove("drop-target");
+    gesture?.marker?.classList.remove("drop-before", "drop-after");
+  }
 
   function placeGhost(event) {
     gesture.ghost.style.transform = `translate(${event.clientX + 12}px, ${event.clientY + 12}px)`;
-    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-drop-stage]");
-    gesture.target?.classList.remove("drop-target");
-    gesture.target = target?.dataset.dropStage !== stageId ? target : null;
+    const under = document.elementFromPoint(event.clientX, event.clientY);
+    const target = under?.closest("[data-drop-stage]");
+    clearMarkers();
+    gesture.target = reorder ? target : (target?.dataset.dropStage !== stageId ? target : null);
+    gesture.before = null;
+    gesture.marker = null;
+    if (reorder && target?.classList.contains("column")) {
+      const over = under.closest(".task-tile[data-task-id]");
+      if (over && over !== tile) {
+        const box = over.getBoundingClientRect();
+        const upper = event.clientY < box.top + box.height / 2;
+        let next = upper ? over : over.nextElementSibling;
+        if (next === tile) next = next.nextElementSibling;
+        gesture.before = next?.dataset?.taskId ?? null;
+        gesture.marker = over;
+        over.classList.add(upper ? "drop-before" : "drop-after");
+      } else if (target.dataset.dropStage === stageId && !over) {
+        gesture.before = null;
+      } else if (over === tile) {
+        gesture.target = null;
+      }
+    }
     gesture.target?.classList.add("drop-target");
   }
 
@@ -170,26 +199,42 @@ function enableDrag(handle, tile, { title, stageId, boardId, onDrop, onTap }) {
       else if (event.clientX > bounds.right - edge) strip.scrollLeft += 7;
       placeGhost(event);
     }
+    const columns = get("columns");
+    const area = columns.getBoundingClientRect();
+    if (columns.scrollWidth > columns.clientWidth && event.clientY >= area.top && event.clientY <= area.bottom) {
+      if (event.clientX < area.left + 40) columns.scrollLeft -= 10;
+      else if (event.clientX > area.right - 40) columns.scrollLeft += 10;
+    }
     gesture.frame = requestAnimationFrame(panStages);
   }
 
   function finish(event, drop = false) {
     if (gesture?.pointer !== event.pointerId) return;
     if (drop && gesture.ghost) placeGhost(event);
-    const { ghost, target, frame } = gesture;
+    const { ghost, target, frame, before } = gesture;
+    clearMarkers();
     gesture = null;
     if (frame !== undefined) cancelAnimationFrame(frame);
-    target?.classList.remove("drop-target");
     ghost?.remove();
     tile.classList.remove("drag-source");
+    if (ghost) {
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+    }
     if (drop && !ghost) onTap?.();
     if (drop && target && currentBoard().id === boardId) {
-      onDrop(target.dataset.dropStage);
+      onDrop(target.dataset.dropStage, before);
     }
   }
 
+  handle.addEventListener("click", (event) => {
+    if (!suppressClick) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  }, true);
   handle.addEventListener("pointerdown", (event) => {
     if (gesture || !event.isPrimary || event.button !== 0) return;
+    if (mouseOnly && event.pointerType !== "mouse") return;
     handle.setPointerCapture(event.pointerId);
     gesture = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
   });
@@ -202,7 +247,7 @@ function enableDrag(handle, tile, { title, stageId, boardId, onDrop, onTap }) {
       gesture.ghost.setAttribute("aria-hidden", "true");
       document.body.append(gesture.ghost);
       tile.classList.add("drag-source");
-      if (get("stages").clientWidth) gesture.frame = requestAnimationFrame(panStages);
+      gesture.frame = requestAnimationFrame(panStages);
     }
     placeGhost(event);
   });
@@ -211,50 +256,130 @@ function enableDrag(handle, tile, { title, stageId, boardId, onDrop, onTap }) {
   handle.addEventListener("lostpointercapture", finish);
 }
 
-
-function card(task, stage, today) {
+function card(task, stage, today, stageTasks) {
+  const board = currentBoard();
   const tile = element("div", "task-tile");
+  tile.dataset.taskId = task.id;
   tile.classList.toggle("needs-attention", taskNeedsAttention(task, stage, today));
-  const node = button("card", task.title, () => openTask(task.stage, task));
-  if (task.description) node.append(element("span", "card-description", task.description));
-  const meta = element("span", "meta");
-  const owner = element("span", "task-owner", task.owner || "Sin responsable");
-  const profile = currentBoard().owners?.find((item) => normalize(item.name) === normalize(task.owner || ""));
-  if (profile) {
-    const swatch = element("span", "owner-color");
-    swatch.style.backgroundColor = profile.color;
-    swatch.setAttribute("aria-hidden", "true");
-    owner.prepend(swatch);
-  }
-  meta.append(owner);
-  if (task.blocked) meta.append(element("span", "task-blocked", "Bloqueada · " + task.blocked));
-  if (task.points !== "" && task.points != null) meta.append(element("span", "", task.points + " pts"));
+  const node = button("card", "", () => openTask(task.stage, task));
   if (task.priority) {
-    const priority = element("span", "priority", task.priority);
-    priority.dataset.priority = task.priority;
-    meta.append(priority);
+    const label = element("span", "card-label", task.priority);
+    label.dataset.priority = task.priority;
+    label.title = "Prioridad " + task.priority;
+    node.append(label);
   }
+  node.append(element("span", "card-title", task.title));
+  if (task.blocked) node.append(element("span", "task-blocked", "Bloqueada · " + task.blocked));
+  const meta = element("span", "meta");
+  const state = dueState(task, stage, today);
   if (task.due) {
-    const due = new Date(task.due + "T00:00:00");
-    const late = !stage.complete && task.due < today;
-    const date = element("time", late ? "late" : "", (late ? "Vencida · " : "") + dateFormat.format(due));
+    const date = element("time", "badge due" + (state ? " due-" + state : ""));
     date.dateTime = task.due;
+    const prefix = { late: "Vencida · ", soon: "Pronto · ", done: "✓ " }[state] ?? "";
+    date.textContent = prefix + dateFormat.format(new Date(task.due + "T00:00:00")).replace(/ de \d{4}$/, "");
+    date.title = "Vencimiento: " + dateFormat.format(new Date(task.due + "T00:00:00"));
     meta.append(date);
+  }
+  if (task.description) {
+    const description = element("span", "badge", "≡");
+    description.title = "Tiene descripción";
+    description.setAttribute("aria-label", "Tiene descripción");
+    meta.append(description);
+  }
+  if (task.points !== "" && task.points != null) meta.append(element("span", "badge", task.points + " pts"));
+  if (task.epic) meta.append(element("span", "badge badge-epic", task.epic));
+  if (task.owner) {
+    const profile = board.owners?.find((item) => normalize(item.name) === normalize(task.owner));
+    const avatar = element("span", "avatar", initials(task.owner));
+    avatar.title = "Responsable: " + task.owner;
+    avatar.setAttribute("aria-label", "Responsable: " + task.owner);
+    if (profile) avatar.style.backgroundColor = profile.color;
+    meta.append(avatar);
   }
   if (meta.childElementCount) node.append(meta);
   const handle = button("drag-handle", "⠿", (event) => {
     if (event.detail === 0) openTask(task.stage, task);
   });
   handle.setAttribute("aria-label", `Mover tarea: ${task.title}`);
-  handle.title = "Arrastra al estado de destino o pulsa para editar";
-  tile.append(node, handle);
-  const boardId = currentBoard().id;
-  enableDrag(handle, tile, {
-    title: task.title, stageId: task.stage, boardId,
-    onDrop: (destination) => moveTask(boardId, task.id, destination),
-    onTap: () => openTask(task.stage, task)
+  handle.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown ArrowLeft ArrowRight");
+  handle.title = "Arrastra para mover. Con el teclado: flechas arriba y abajo para ordenar, izquierda y derecha para cambiar de estado.";
+  handle.addEventListener("keydown", (event) => {
+    const stages = boardStages(board);
+    const position = stageTasks.findIndex((item) => item.id === task.id);
+    if (event.key === "ArrowUp" && position > 0) {
+      moveTask(board.id, task.id, stage.id, stageTasks[position - 1].id, true);
+    } else if (event.key === "ArrowDown" && position < stageTasks.length - 1) {
+      moveTask(board.id, task.id, stage.id, stageTasks[position + 2]?.id ?? null, true);
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      const destination = stages[stages.findIndex((item) => item.id === stage.id) + (event.key === "ArrowLeft" ? -1 : 1)];
+      if (destination) moveTask(board.id, task.id, destination.id, null, true);
+    } else return;
+    event.preventDefault();
   });
+  tile.append(node, handle);
+  const options = {
+    title: task.title, stageId: task.stage, boardId: board.id, reorder: true,
+    onDrop: (destination, before) => moveTask(board.id, task.id, destination, before)
+  };
+  enableDrag(handle, tile, { ...options, onTap: () => openTask(task.stage, task) });
+  enableDrag(node, tile, { ...options, mouseOnly: true });
   return tile;
+}
+
+let composerStage = null;
+
+function composer(stage) {
+  const form = element("form", "composer");
+  const input = element("textarea");
+  input.rows = 2;
+  input.maxLength = 120;
+  input.required = true;
+  input.placeholder = "Escribe un título para la tarea…";
+  input.setAttribute("aria-label", `Título de la nueva tarea en ${stage.name}`);
+  const actions = element("div", "composer-actions");
+  const save = element("button", "primary", "Añadir tarea");
+  const cancel = button("quiet close", "×", () => {
+    composerStage = null;
+    render();
+    document.querySelector(`#column-${CSS.escape(stage.id)} .add`)?.focus();
+  });
+  cancel.setAttribute("aria-label", "Cancelar");
+  const more = button("quiet", "Más detalles…", () => {
+    const title = input.value.trim();
+    composerStage = null;
+    openTask(stage.id);
+    taskForm.elements.title.value = title;
+  });
+  actions.append(save, cancel, more);
+  form.append(input, actions);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      form.requestSubmit();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      cancel.click();
+    }
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const title = input.value.trim();
+    if (!title) return;
+    const board = currentBoard();
+    const task = { id: crypto.randomUUID(), title, description: "", stage: stage.id, due: "", startDate: "", priority: "",
+      owner: "", blocked: "", sprintId: board.activeSprintId ?? "", points: "", epic: "" };
+    if (!commit((next) => {
+      const stored = next.boards.find((item) => item.id === board.id);
+      if (task.sprintId && !stored.sprints?.some((sprint) => sprint.id === task.sprintId)) task.sprintId = "";
+      recordStage(task, stage.id, boardStages(stored));
+      stored.tasks.push(task);
+    })) return;
+    activeStage = stage.id;
+    render();
+    document.querySelector(`#column-${CSS.escape(stage.id)} .composer textarea`)?.focus();
+    get("move-status").textContent = `Tarea «${title}» añadida a «${stage.name}».`;
+  });
+  return form;
 }
 
 function renderSummary(activeBoard) {
@@ -501,7 +626,7 @@ function render(focusStage = false) {
   document.documentElement.style.setProperty("--board-font", CSS.escape(board.font || "Consolas") + ", Consolas, monospace");
   const stages = boardStages(board);
   if (!stages.some((stage) => stage.id === activeStage)) activeStage = stages[0].id;
-  const search = normalize(get("search").value.trim());
+  const filters = currentFilters(board);
   const today = localDate(new Date());
   renderSummary(board);
   renderSidebar(board, today);
@@ -511,9 +636,8 @@ function render(focusStage = false) {
   get("stages").replaceChildren();
   get("columns").replaceChildren();
   for (const [position, stage] of stages.entries()) {
-    const tasks = board.tasks.filter((task) => task.stage === stage.id &&
-      normalize(task.title + " " + task.description).includes(search))
-      .sort((left, right) => Number(taskNeedsAttention(right, stage, today)) - Number(taskNeedsAttention(left, stage, today)));
+    const stageTasks = board.tasks.filter((task) => task.stage === stage.id);
+    const tasks = stageTasks.filter((task) => matchesFilters(task, stage, filters, today));
     const tab = button("", `${stage.name} · ${tasks.length}`, () => {
       activeStage = stage.id;
       render(true);
@@ -554,12 +678,42 @@ function render(focusStage = false) {
     }
     header.append(heading, controls);
     const cards = element("div", "cards");
-    cards.append(...tasks.map((task) => card(task, stage, today)));
-    if (!tasks.length) cards.append(element("p", "empty", search ? "Sin coincidencias" : "Sin tareas en este estado"));
-    const add = button("add", "＋ Añadir tarea", () => openTask(stage.id));
-    column.append(header, cards, add);
+    cards.append(...tasks.map((task) => card(task, stage, today, stageTasks)));
+    if (!tasks.length) cards.append(element("p", "empty", filters.active ? "Sin coincidencias" : "Sin tareas en este estado"));
+    if (composerStage === stage.id) {
+      const form = composer(stage);
+      column.append(header, cards, form);
+    } else {
+      const add = button("add", "＋ Añadir tarea", () => {
+        composerStage = stage.id;
+        render();
+        document.querySelector(`#column-${CSS.escape(stage.id)} .composer textarea`)?.focus();
+      });
+      column.append(header, cards, add);
+    }
     get("columns").append(column);
   }
+  get("filter-summary").textContent = filters.active ? `Filtros activos · ${board.tasks.filter((task) => matchesFilters(task, boardStages(board).find((item) => item.id === task.stage), filters, today)).length} de ${board.tasks.length} tareas` : "";
+  get("clear-filters").hidden = !filters.active;
+}
+
+function currentFilters(board) {
+  const owner = get("filter-owner");
+  const selected = owner.value;
+  const names = new Map();
+  for (const item of board.owners ?? []) names.set(normalize(item.name), item.name);
+  for (const task of board.tasks) if (task.owner && !names.has(normalize(task.owner))) names.set(normalize(task.owner), task.owner);
+  owner.replaceChildren(new Option("Todos", ""), new Option("Sin responsable", "-"),
+    ...[...names].sort((a, b) => a[1].localeCompare(b[1])).map(([key, name]) => new Option(name, key)));
+  owner.value = [...owner.options].some((option) => option.value === selected) ? selected : "";
+  const filters = {
+    search: normalize(get("search").value.trim()),
+    owner: owner.value,
+    priority: get("filter-priority").value,
+    attention: get("filter-attention").checked
+  };
+  filters.active = Boolean(filters.search || filters.owner || filters.priority || filters.attention);
+  return filters;
 }
 
 function ownerProfile(board, name) {
@@ -948,6 +1102,9 @@ document.addEventListener("keydown", (event) => {
     get("menu-toggle").focus();
   }
 });
+new ResizeObserver(([entry]) => {
+  document.documentElement.style.setProperty("--top-height", Math.round(entry.borderBoxSize?.[0]?.blockSize ?? entry.target.offsetHeight) + "px");
+}).observe(document.querySelector("header.top"));
 narrowScreen.addEventListener("change", () => setSidebar(!narrowScreen.matches && localStorage.getItem("pulso.sidebar") !== "closed"));
 setSidebar(!narrowScreen.matches && localStorage.getItem("pulso.sidebar") !== "closed");
 get("configure-board").addEventListener("click", () => {
@@ -956,6 +1113,27 @@ get("configure-board").addEventListener("click", () => {
 });
 get("new-task").addEventListener("click", () => openTask(activeStage));
 get("search").addEventListener("input", () => render());
+for (const id of ["filter-owner", "filter-priority", "filter-attention"]) get(id).addEventListener("change", () => render());
+get("clear-filters").addEventListener("click", () => {
+  get("search").value = "";
+  get("filter-owner").value = "";
+  get("filter-priority").value = "";
+  get("filter-attention").checked = false;
+  render();
+  get("search").focus();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector("dialog[open]")) return;
+  if (event.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  if (document.querySelector("main").inert) return;
+  if (event.key === "n" || event.key === "N") {
+    event.preventDefault();
+    openTask(activeStage);
+  } else if (event.key === "/") {
+    event.preventDefault();
+    get("search").focus();
+  }
+});
 function showBoardContent(visible) {
   get("board-content").hidden = !visible;
   get("toggle-board").setAttribute("aria-expanded", String(visible));

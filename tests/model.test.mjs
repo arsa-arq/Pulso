@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   defaultStages, ganttPeriods, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
-  prepareWorkspace, recordSprintWork, statusEmail, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
+  prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -141,4 +141,39 @@ test("statusEmail arma el correo de estado para el responsable", () => {
   assert.match(email.body, /- Sprint: Sprint 3/);
   assert.doesNotMatch(email.body, /Puntos|Prioridad|Descripción/);
   assert.equal(statusEmail(board, { ...task, owner: "Luis" }, "2026-03-05").to, "", "sin correo si no está en el directorio");
+});
+
+test("placeTask reordena dentro del tablero", () => {
+  const board = { tasks: [{ id: "a" }, { id: "b" }, { id: "c" }] };
+  placeTask(board, "c", "a");
+  assert.deepEqual(board.tasks.map((task) => task.id), ["c", "a", "b"]);
+  placeTask(board, "c", null);
+  assert.deepEqual(board.tasks.map((task) => task.id), ["a", "b", "c"]);
+  assert.throws(() => placeTask(board, "x", null), /ya no existe/);
+});
+
+test("dueState distingue vencida, próxima y terminada", () => {
+  const open = { complete: false };
+  assert.equal(dueState({ due: "2026-03-01" }, open, "2026-03-05"), "late");
+  assert.equal(dueState({ due: "2026-03-07" }, open, "2026-03-05"), "soon");
+  assert.equal(dueState({ due: "2026-03-08" }, open, "2026-03-05"), "");
+  assert.equal(dueState({ due: "2026-03-01" }, { complete: true }, "2026-03-05"), "done");
+  assert.equal(dueState({}, open, "2026-03-05"), "");
+});
+
+test("matchesFilters combina búsqueda, responsable, prioridad y atención", () => {
+  const open = { complete: false };
+  const task = { title: "Revisar Planos", description: "", owner: "Ana María", priority: "Alta", due: "2026-03-01" };
+  const base = { search: "", owner: "", priority: "", attention: false };
+  assert.equal(matchesFilters(task, open, { ...base, search: "planos" }, "2026-03-05"), true);
+  assert.equal(matchesFilters(task, open, { ...base, owner: "ana maria" }, "2026-03-05"), true);
+  assert.equal(matchesFilters(task, open, { ...base, owner: "-" }, "2026-03-05"), false);
+  assert.equal(matchesFilters(task, open, { ...base, priority: "Baja" }, "2026-03-05"), false);
+  assert.equal(matchesFilters(task, open, { ...base, attention: true }, "2026-03-05"), true);
+  assert.equal(matchesFilters({ ...task, due: "" }, open, { ...base, attention: true }, "2026-03-05"), false);
+});
+
+test("initials toma las iniciales del responsable", () => {
+  assert.equal(initials("Ana María Pérez"), "AP");
+  assert.equal(initials("carlos"), "CA");
 });

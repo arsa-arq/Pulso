@@ -22,22 +22,13 @@
       <span class="brand"><img id="app-mark" class="brand-mark" alt="" width="29" height="29">Pulso</span>
       <div class="top-workspace">
         <label class="board-picker">Tablero <select id="boards"></select></label>
-        <button id="new-task" class="primary" type="button"><span class="icon icon-plus" aria-hidden="true"></span>Nueva tarea</button>
+        <button id="new-task" class="primary" type="button" aria-keyshortcuts="N" title="Nueva tarea (tecla N)"><span class="icon icon-plus" aria-hidden="true"></span>Nueva tarea</button>
       </div>
       <span id="local" class="local">Guardado en este navegador</span>
       <div class="top-actions" role="group" aria-label="Menú">
         <button id="menu-toggle" class="quiet" type="button" aria-controls="sidebar" aria-expanded="true" aria-label="Mostrar u ocultar el menú de tableros" title="Menú de tableros"><span class="icon icon-menu" aria-hidden="true">☰</span></button>
       </div>
     </div>
-    </div>
-    <div class="insights">
-    <details class="summary">
-      <summary><span class="icon icon-chart" aria-hidden="true"></span>Estadísticas de los tableros</summary>
-      <table aria-label="Resumen de tableros">
-        <thead><tr><th scope="col">Tablero</th><th scope="col">Programadas</th><th scope="col">Terminadas</th></tr></thead>
-        <tbody id="board-summary"></tbody>
-      </table>
-    </details>
     </div>
   </header>
   <div class="layout">
@@ -53,6 +44,16 @@
   <div class="content">
   <main>
     <div id="status" role="status"></div>
+    <div class="insights">
+    <details class="summary">
+      <summary><span class="icon icon-chart" aria-hidden="true"></span>Estadísticas de los tableros</summary>
+      <table aria-label="Resumen de tableros">
+        <thead><tr><th scope="col">Tablero</th><th scope="col">Programadas</th><th scope="col">Terminadas</th></tr></thead>
+        <tbody id="board-summary"></tbody>
+      </table>
+    </details>
+    </div>
+
     <div id="move-status" class="visually-hidden" role="status"></div>
     <section class="hero" aria-labelledby="board-title">
       <h1 id="board-title" tabindex="-1"></h1>
@@ -78,7 +79,14 @@
       </section>
       <div class="toolbar">
         <h2>Tareas</h2>
-        <label class="search"><span class="icon icon-search" aria-hidden="true"></span><input type="search" id="search" aria-label="Buscar tareas" placeholder="Buscar tareas"></label>
+        <label class="search"><span class="icon icon-search" aria-hidden="true"></span><input type="search" id="search" aria-label="Buscar tareas" aria-keyshortcuts="/" placeholder="Buscar tareas  ( / )"></label>
+      </div>
+      <div class="filters" role="group" aria-label="Filtros de tareas">
+        <label>Responsable <select id="filter-owner"></select></label>
+        <label>Prioridad <select id="filter-priority"><option value="">Todas</option><option value="Alta">Alta</option><option value="Media">Media</option><option value="Baja">Baja</option><option value="-">Sin prioridad</option></select></label>
+        <label class="filter-check"><input type="checkbox" id="filter-attention"> Solo vencidas o bloqueadas</label>
+        <button id="clear-filters" class="quiet" type="button" hidden>Limpiar filtros</button>
+        <span id="filter-summary" class="filter-summary" role="status"></span>
       </div>
       <nav id="stages" aria-label="Estado de las tareas"></nav>
       <div id="columns"></div>

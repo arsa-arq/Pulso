@@ -287,3 +287,37 @@ export function statusEmail(board, task, today) {
     body: lines.join("\n")
   };
 }
+
+export function placeTask(board, taskId, beforeId) {
+  const index = board.tasks.findIndex((task) => task.id === taskId);
+  if (index < 0) throw new Error("La tarea ya no existe");
+  const [task] = board.tasks.splice(index, 1);
+  const before = beforeId ? board.tasks.findIndex((item) => item.id === beforeId) : -1;
+  if (before < 0) board.tasks.push(task);
+  else board.tasks.splice(before, 0, task);
+  return task;
+}
+
+export function dueState(task, stage, today) {
+  if (!task.due) return "";
+  if (stage?.complete) return "done";
+  if (task.due < today) return "late";
+  const limit = new Date(today + "T00:00:00");
+  limit.setDate(limit.getDate() + 2);
+  return task.due <= localDate(limit) ? "soon" : "";
+}
+
+export function matchesFilters(task, stage, filters, today) {
+  if (filters.search && !normalize(`${task.title} ${task.description ?? ""} ${task.epic ?? ""}`).includes(filters.search)) return false;
+  if (filters.owner === "-" && task.owner) return false;
+  if (filters.owner && filters.owner !== "-" && normalize(task.owner || "") !== filters.owner) return false;
+  if (filters.priority === "-" && task.priority) return false;
+  if (filters.priority && filters.priority !== "-" && task.priority !== filters.priority) return false;
+  if (filters.attention && !taskNeedsAttention(task, stage, today)) return false;
+  return true;
+}
+
+export function initials(name) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  return (words.length > 1 ? words[0][0] + words.at(-1)[0] : (words[0] ?? "?").slice(0, 2)).toUpperCase();
+}

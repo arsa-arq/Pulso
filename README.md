@@ -14,9 +14,13 @@ El **menú lateral** muestra todos los tableros en forma de árbol: tablero › 
 
 Crea un tablero por proyecto y usa **Nueva tarea** para registrar pendientes. Abre una tarjeta para cambiar su estado, ajustar la prioridad o la fecha de vencimiento, y eliminarla si hace falta. La búsqueda abarca todos los estados del tablero actual.
 
-Para mover una tarea, toma la tarjeta por el asa **⠿** y suéltala en la columna de destino. En móvil, suéltala sobre el botón del estado encima de la lista.
+**Añadir tarea** al pie de cada lista abre un campo rápido: escribe el título y pulsa Enter para crearla y seguir añadiendo. Esc lo cierra y **Más detalles…** abre el formulario completo.
 
-En una tarea guardada, **Enviar estado por Gmail** abre Gmail en una pestaña nueva, con la cuenta que tengas iniciada en el navegador, y un mensaje ya escrito para el responsable: estado, vencimiento (y si está vencida), bloqueo, sprint, prioridad y demás datos guardados. Tú revisas y envías el correo. El responsable debe tener correo en **Configurar tablero › Responsables**.
+Para mover una tarea con el ratón, arrastra la tarjeta a otra lista o a otra posición de la misma lista. Una línea indica dónde quedará. En el móvil, arrastra desde el asa **⠿** y suéltala sobre el botón del estado, encima de la lista. Con el teclado, enfoca el asa de la tarjeta y usa las flechas: arriba y abajo para ordenar, izquierda y derecha para cambiar de estado. El orden de las tarjetas se guarda.
+
+Las tarjetas muestran una etiqueta de color por prioridad, la fecha de vencimiento (en rojo si está vencida, en amarillo si vence en dos días o menos y en verde si ya está terminada), el bloqueo, la épica, los puntos, un indicador ≡ si tiene descripción y las iniciales del responsable con su color.
+
+Debajo de la búsqueda puedes filtrar por responsable, por prioridad o ver solo las tareas vencidas o bloqueadas. **Limpiar filtros** vuelve a mostrar todo. Atajos: **N** crea una tarea y **/** va a la búsqueda.
 
 Abre **Configurar tablero** para renombrarlo y añadir, renombrar o eliminar estados. Cada tablero conserva al menos un estado. Si eliminas un estado con tareas, elige a cuál moverlas y guarda los cambios. Marca **Cuenta como tarea hecha** en los estados que deben sumar al indicador de progreso.
 
