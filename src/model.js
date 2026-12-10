@@ -241,13 +241,14 @@ export function sprintTimeline(board, sprint, now = Date.now()) {
   }
   advance(start.getTime() + 1);
   const openingRemaining = scope - done;
-  days.push({ label: "Inicio", scope: start.getTime() <= now ? scope : null, done, counts: new Map(counts) });
+  days.push({ label: "Inicio", date: "", scope: start.getTime() <= now ? scope : null, done, counts: new Map(counts) });
   for (const date = new Date(start); date <= final; date.setDate(date.getDate() + 1)) {
     const next = new Date(date);
     next.setDate(next.getDate() + 1);
     advance(Math.min(next.getTime(), now + 1));
     days.push({
       label: localDate(date).slice(5),
+      date: localDate(date),
       scope: date.getTime() <= now ? scope : null,
       done,
       counts: new Map(counts)
@@ -787,4 +788,74 @@ export function epicName(board, task) {
   if (parent) return parent.title;
   if (taskKind(board, task) === "epic") return task.title;
   return task.epic || "";
+}
+
+// Lectura del sprint para Burndown y Burnup: ritmo, proyección y estado.
+export function sprintInsights(board, sprint, calendar, now = Date.now()) {
+  const timeline = sprintTimeline(board, sprint, now);
+  const { days, initialRemaining } = timeline;
+  const working = days.map((day) => Boolean(day.date) && isWorkingDay(day.date, calendar));
+  const totalWorking = working.filter(Boolean).length;
+  const workedBy = [];
+  let count = 0;
+  for (const [index, isWorking] of working.entries()) {
+    if (isWorking) count++;
+    workedBy[index] = count;
+  }
+  // Guía ideal: baja solo en días hábiles (fines de semana y festivos quedan planos).
+  const ideal = days.map((_, index) => totalWorking
+    ? initialRemaining * (1 - workedBy[index] / totalWorking)
+    : initialRemaining * (1 - index / Math.max(1, days.length - 1)));
+  let todayIndex = -1;
+  for (const [index, day] of days.entries()) if (day.scope !== null) todayIndex = index;
+  const current = todayIndex >= 0 ? days[todayIndex] : { scope: 0, done: 0 };
+  // Alcance al iniciar: lo comprometido antes del primer día o, si se cargó ese día, al cerrarlo.
+  const opening = days[0].scope || days[1]?.scope || 0;
+  const scope = current.scope ?? 0;
+  const done = current.done ?? 0;
+  const remaining = Math.max(0, scope - done);
+  const startDone = days[0].scope === null ? 0 : days[0].done;
+  const elapsedWorking = todayIndex > 0 ? workedBy[todayIndex] : 0;
+  const leftWorking = totalWorking - elapsedWorking;
+  const velocity = elapsedWorking ? (done - startDone) / elapsedWorking : 0;
+  const required = leftWorking ? remaining / leftWorking : remaining ? Infinity : 0;
+  // Proyección al ritmo actual, desde hoy.
+  const projection = days.map(() => null);
+  let projectedEnd = "";
+  if (todayIndex >= 0) {
+    projection[todayIndex] = remaining;
+    let left = remaining;
+    for (let index = todayIndex + 1; index < days.length; index++) {
+      if (working[index]) left = Math.max(0, left - velocity);
+      projection[index] = left;
+      if (!projectedEnd && left <= 0 && remaining > 0) projectedEnd = days[index].date;
+    }
+    if (!projectedEnd && remaining > 0 && velocity > 0) {
+      let date = sprint.end;
+      for (let guard = 0; left > 0 && guard < 730; guard++) {
+        date = shiftDate(date, 1);
+        if (isWorkingDay(date, calendar)) left -= velocity;
+      }
+      projectedEnd = left <= 0 ? date : "";
+    }
+  }
+  let status;
+  if (todayIndex < 0) status = "pending";
+  else if (scope > 0 && remaining === 0) status = "done";
+  else if (todayIndex === days.length - 1 && now >= Date.parse(sprint.end + "T23:59:59")) status = remaining ? "late" : "done";
+  else if (velocity <= 0) status = elapsedWorking ? "stalled" : "starting";
+  else if (projectedEnd && projectedEnd <= sprint.end) status = "ontrack";
+  else status = "risk";
+  const idealToday = todayIndex >= 0 ? ideal[todayIndex] : initialRemaining;
+  const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+  const tasks = board.tasks.filter((task) => task.sprintId === sprint.id).map((task) => ({
+    id: task.id, title: task.title, points: Number(task.points) || 0, estimated: task.points !== "" && task.points != null,
+    stage: stages.get(task.stage)?.name ?? "Sin estado", done: Boolean(stages.get(task.stage)?.complete)
+  }));
+  return {
+    ...timeline, working, ideal, projection, todayIndex, scope, done, remaining, opening,
+    scopeChange: scope - opening, percent: scope ? Math.round(done / scope * 100) : 0,
+    totalWorking, elapsedWorking, leftWorking, velocity, required, projectedEnd, status,
+    gap: remaining - idealToday, tasks, unestimated: tasks.filter((task) => !task.estimated).length
+  };
 }

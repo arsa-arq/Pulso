@@ -3,7 +3,7 @@ import { get, element, button } from "./dom.js";
 import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
-  stageDelays, taskKind, kindLabels, storyPoints, moveTaskToBoard, taskOwners, setTaskOwners, ownerNames, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nextSprint, nameTaken, dependencyOptions, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
+  stageDelays, taskKind, kindLabels, storyPoints, moveTaskToBoard, taskOwners, setTaskOwners, ownerNames, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nextSprint, nameTaken, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
   checklistProgress, cleanChecklist, shareOwners, managementReport, healthLabels, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
@@ -529,7 +529,7 @@ function renderDashboard(board) {
   get("report-content").replaceChildren();
   if (reportView === "roadmap") renderRoadmap(board);
   else if (reportView === "gantt") renderGantt(board, { openTask, reschedule: rescheduleTask, calendar: appSettings().calendar });
-  else if (reportView !== "kanban") renderSprintChart(board, sprint, reportView);
+  else if (reportView !== "kanban") renderSprintChart(board, sprint, reportView, appSettings().calendar);
   const today = localDate(new Date());
   get("dashboard-board").textContent = board.name;
   get("dashboard-scope").textContent = sprint ? `${sprint.name} · ${dateFormat.format(new Date(sprint.start + "T00:00:00"))} – ${dateFormat.format(new Date(sprint.end + "T00:00:00"))}` : "Todo el tablero · últimos 14 días para las métricas del periodo";
@@ -935,7 +935,6 @@ function openTask(stage, task) {
   const sprints = currentBoard().sprints ?? [];
   taskForm.elements.sprintId.replaceChildren(new Option("Sin sprint", ""), ...sprints.map((sprint) => new Option(sprint.name, sprint.id)));
   taskForm.elements.sprintId.value = task ? task.sprintId ?? "" : defaultSprintFor(currentBoard());
-  renderDependsOn(dependencyOptions(currentBoard(), task?.id), task?.dependsOn ?? []);
   populatePoints(task?.points ?? "");
   for (const field of ["blocked", "epic"]) taskForm.elements[field].value = task?.[field] ?? "";
   const kind = taskKind(currentBoard(), task);
@@ -1029,31 +1028,6 @@ function updateTaskLife() {
 }
 taskForm.elements.due.addEventListener("input", updateTaskLife);
 
-function selectedDepends() {
-  return [...get("depends-list").querySelectorAll("input:checked")].map((input) => input.value);
-}
-
-function renderDependsOn(options, selected) {
-  const chosen = new Set(selected);
-  const list = get("depends-list");
-  list.replaceChildren(...options.map((item) => {
-    const label = element("label", "owner-chip");
-    const input = element("input");
-    input.type = "checkbox";
-    input.name = "dependsOn";
-    input.value = item.id;
-    input.checked = chosen.has(item.id);
-    label.append(input, element("span", "", item.title));
-    label.title = item.title;
-    return label;
-  }));
-  const filter = get("depends-filter");
-  filter.value = "";
-  filter.hidden = options.length < 8;
-  get("depends-hint").textContent = options.length ? "Marca todas las tareas que deben terminar antes de empezar esta." : "No hay otras tareas en el tablero.";
-  updateRelationsCount();
-}
-
 function populatePoints(current) {
   const picker = taskForm.elements.points;
   const value = current === null || current === undefined ? "" : String(current);
@@ -1064,10 +1038,8 @@ function populatePoints(current) {
 }
 
 function updateRelationsCount() {
-  const depends = selectedDepends().length;
-  get("depends-count").textContent = depends ? `(${depends})` : "";
-  const kind = taskForm.elements.kindEpic.checked ? 1 : taskForm.elements.kindDelivery.checked ? 1 : 0;
-  get("relations-count").textContent = depends + kind ? `(${depends + kind})` : "";
+  const kind = taskForm.elements.kindEpic.checked ? "Épica" : taskForm.elements.kindDelivery.checked ? "Entrega" : "";
+  get("relations-count").textContent = kind ? `(${kind})` : "";
   updateKindSections();
 }
 
@@ -1082,11 +1054,6 @@ function updateKindSections() {
   }
 }
 
-get("depends-list").addEventListener("change", updateRelationsCount);
-get("depends-filter").addEventListener("input", (event) => {
-  const query = normalize(event.target.value.trim());
-  for (const label of get("depends-list").children) label.hidden = Boolean(query) && !normalize(label.textContent).includes(query);
-});
 for (const [name, other] of [["kindEpic", "kindDelivery"], ["kindDelivery", "kindEpic"]]) {
   taskForm.elements[name].addEventListener("change", (event) => {
     if (event.target.checked) taskForm.elements[other].checked = false;
@@ -1436,14 +1403,14 @@ function saveTask(event, { stay = false } = {}) {
   delete values.kindDelivery;
   const chosenOwners = taskOwners({ owners: selectedOwners() });
   const task = { ...values, title, description: values.description.trim(), id: taskId ?? crypto.randomUUID(),
-    kind, dependsOn: selectedDepends(), checklist: cleanChecklist(checklistDraft) };
+    kind, checklist: cleanChecklist(checklistDraft) };
+  // «Depende de» ya no se edita aquí: se conservan las dependencias guardadas (se ven y ajustan en el Gantt).
+  if (!taskId) task.dependsOn = [];
   for (const field of ["blocked", "epic"]) task[field] = task[field].trim();
   if (!commit((next) => {
     const board = next.boards.find((item) => item.id === boardId);
     if (!boardStages(board).some((stage) => stage.id === task.stage)) throw new Error("El estado ya no existe");
     if (task.sprintId && !board.sprints?.some((sprint) => sprint.id === task.sprintId)) throw new Error("El sprint ya no existe");
-    const allowed = new Set(dependencyOptions(board, taskId).map((item) => item.id));
-    task.dependsOn = task.dependsOn.filter((id) => allowed.has(id));
     setTaskOwners(task, chosenOwners.map((name) => ownerProfile(board, name)?.name ?? name));
     if (!taskId) {
       recordStage(task, task.stage, boardStages(board));

@@ -4,7 +4,7 @@ import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
   subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife,
-  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints
+  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -429,4 +429,27 @@ test("tipo de tarea, épica y puntos Fibonacci", () => {
   assert.equal(epicName(board, board.tasks[3]), "Viejo");
   assert.deepEqual(storyPoints, [0, 1, 2, 3, 5, 8, 13, 21]);
   assert.ok(storyPoints.every((value) => value <= 30));
+});
+
+test("sprintInsights calcula ritmo, proyección y guía por días hábiles", () => {
+  // Sprint de lunes 2 a domingo 8 de marzo de 2026: 5 días hábiles.
+  const sprint = { id: "s", start: "2026-03-02", end: "2026-03-08" };
+  const board = { stages: [{ id: "todo", name: "Por hacer" }, { id: "done", name: "Hechas", complete: true }],
+    tasks: [{ id: "a", title: "A", sprintId: "s", stage: "done", points: "5" }, { id: "b", title: "B", sprintId: "s", stage: "todo", points: "" }],
+    sprintWork: {
+      a: [{ at: at(1), sprint: "s", stage: "todo", name: "Por hacer", done: false, points: 5 }, { at: at(3, "10:00"), sprint: "s", stage: "done", name: "Hechas", done: true, points: 5 }],
+      b: [{ at: at(1), sprint: "s", stage: "todo", name: "Por hacer", done: false, points: 5 }]
+    } };
+  const calendar = { weekend: [6, 0], holidays: [] };
+  const info = sprintInsights(board, sprint, calendar, Date.parse(at(4, "18:00")));
+  assert.equal(info.scope, 10);
+  assert.equal(info.remaining, 5);
+  assert.equal(info.elapsedWorking, 3);
+  assert.equal(info.leftWorking, 2);
+  assert.equal(info.ideal.at(-1), 0);
+  assert.equal(info.ideal.at(-2), 0, "el fin de semana no baja la guía");
+  assert.ok(Math.abs(info.velocity - 5 / 3) < 1e-9);
+  assert.equal(info.projectedEnd, "2026-03-09", "al ritmo actual termina después del sprint");
+  assert.equal(info.status, "risk");
+  assert.equal(info.unestimated, 1);
 });
