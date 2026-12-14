@@ -6149,6 +6149,7 @@ function renderReport() {
   const body = get("report-body");
   body.replaceChildren();
   body.dataset.kind = reportKind;
+  reportDialog.dataset.kind = reportKind;
   if (reportKind === "estrategico") renderStrategicReport(body, strategicReport(boards, today, appSettings().calendar));
   else if (reportKind === "operativo") renderOperationalReport(body, operationalReport(boards, today), today);
   else {
