@@ -1037,11 +1037,17 @@ dialog.settings-dialog{width:min(100% - 1.5rem,52rem)}
 /* Reunión (Relaciones › Reuniones) y sus compromisos. */
 .commitments{border:0;margin:0;padding:0;display:grid;gap:.35rem;min-width:0}
 .commitments legend{padding:0;margin-bottom:.3rem;font-weight:650}
-.commitment-item{grid-template-columns:auto minmax(0,1fr) 7.9rem auto;gap:.3rem}
+.commitment-item{grid-template-columns:auto minmax(0,1fr) 7.9rem auto;gap:.25rem .3rem;padding-bottom:.3rem;border-bottom:1px dashed var(--line)}
+.commitment-item .commitment-owner{grid-column:2;min-width:0;padding:.25rem .3rem;font-size:.8125rem}
+.commitment-item .commitment-date{grid-column:3/5}
+.commitment-item .check-text{grid-column:2/4}
+.commitment-add{display:grid;grid-template-columns:minmax(0,1fr) 7.9rem auto;gap:.3rem}
+.commitment-add #commitment-text{grid-column:1/-1}
+.commitment-add #commitment-owner{min-width:0;padding:.25rem .3rem;font-size:.8125rem}
 .commitment-item .commitment-date{padding:.25rem .3rem;font-size:.8125rem}
 .commitment-item.late .commitment-date{color:#a8160c;border-color:#e8a29b}
 .commitment-item.done .check-text{text-decoration:line-through;color:var(--muted)}
-.commitment-add #commitment-due{flex:0 0 7.9rem;padding:.25rem .3rem;font-size:.8125rem}
+.commitment-add #commitment-due{padding:.25rem .3rem;font-size:.8125rem}
 .summary th.commit-col,.summary td.commit-col{width:12%;text-align:center;white-space:nowrap}
 .summary:has(.commit-col) th:first-child{width:32%}
 .summary td.commit-col{color:var(--muted)}
@@ -1058,3 +1064,6 @@ dialog.settings-dialog{width:min(100% - 1.5rem,52rem)}
 .due-segments .due-segment.commit-late[aria-pressed="true"]{background:var(--due-late)!important}
 .due-segments .due-segment.commit-week[aria-pressed="true"]{background:var(--due-three)!important}
 .due-segments .due-segment.commit-done[aria-pressed="true"]{background:#0b8a6f!important}
+/* Con reunión activa, las secciones apagadas (Subtareas/Lista de chequeo) muestran solo su título para dejar sitio. */
+#task-form:has(#has-meeting:checked) .task-section.section-off>.section-body{display:none}
+.commitment-list{gap:.3rem}

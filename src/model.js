@@ -1378,7 +1378,8 @@ export function dueAlerts(boards, today) {
 }
 
 // ---- Reuniones de una tarea (Relaciones › Reuniones) ----
-// task.meeting = { date, topic, participants: [nombres], commitments: [{ id, text, due, done }] } o null.
+// task.meeting = { date, topic, participants: [nombres], commitments: [{ id, text, due, owner, done }] } o null.
+// owner: participante responsable del compromiso.
 export function cleanMeeting(meeting) {
   if (!meeting || typeof meeting !== "object") return null;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(meeting.date ?? "") ? meeting.date : "";
@@ -1386,7 +1387,7 @@ export function cleanMeeting(meeting) {
     .map((name) => String(name).trim().slice(0, 80)).filter(Boolean);
   const commitments = (Array.isArray(meeting.commitments) ? meeting.commitments : [])
     .map((item) => ({ id: String(item.id || crypto.randomUUID()), text: String(item.text ?? "").trim().slice(0, 200),
-      due: /^\d{4}-\d{2}-\d{2}$/.test(item.due ?? "") ? item.due : "", done: Boolean(item.done) }))
+      due: /^\d{4}-\d{2}-\d{2}$/.test(item.due ?? "") ? item.due : "", owner: String(item.owner ?? "").trim().slice(0, 80), done: Boolean(item.done) }))
     .filter((item) => item.text);
   return { date, topic: String(meeting.topic ?? "").trim().slice(0, 160), participants: [...new Set(participants)], commitments };
 }

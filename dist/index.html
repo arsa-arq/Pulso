@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=13deec45c6">
-  <script src="app.js?v=57eecc8436" defer></script>
+  <link rel="stylesheet" href="style.css?v=8c1814217c">
+  <script src="app.js?v=7275cd51ce" defer></script>
 </head>
 <body>
   <header class="top">
@@ -270,8 +270,9 @@
               <fieldset class="commitments">
                 <legend>Compromisos</legend>
                 <ul id="commitment-list" class="checklist commitment-list"></ul>
-                <div class="inline-add commitment-add">
+                <div class="commitment-add">
                   <input id="commitment-text" maxlength="200" placeholder="Nuevo compromiso" aria-label="Nuevo compromiso">
+                  <select id="commitment-owner" aria-label="Participante responsable del compromiso" title="Participante responsable"></select>
                   <input id="commitment-due" type="date" aria-label="Fecha del compromiso" title="Fecha del compromiso">
                   <button id="add-commitment" type="button" class="quiet">＋ Añadir</button>
                 </div>

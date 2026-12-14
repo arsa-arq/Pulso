@@ -582,7 +582,7 @@ function renderCommitmentSummary(commitments) {
     const meeting = [item.meeting.topic, item.meeting.date ? "reunión " + day(item.meeting.date) : ""].filter(Boolean).join(" · ");
     open.append(element("span", "due-tag " + item.level, tags[item.level]),
       element("strong", "", item.commitment.text),
-      element("small", "", [when(item), item.task.title, meeting, item.board.name].filter(Boolean).join(" · ")));
+      element("small", "", [when(item), item.commitment.owner ? "👤 " + item.commitment.owner : "sin participante", item.task.title, meeting, item.board.name].filter(Boolean).join(" · ")));
     row.append(open);
     return row;
   }));
@@ -1380,6 +1380,7 @@ function loadMeeting(task) {
   const people = new Set((editingBoard()?.owners ?? workspace.owners ?? []).map((owner) => owner?.name ?? owner).filter(Boolean));
   get("meeting-people").replaceChildren(...[...people].map((name) => new Option(name)));
   renderCommitments();
+  refreshParticipantPickers();
   updateMeetingSection();
   updateRelationsCount();
 }
@@ -1433,13 +1434,42 @@ function renderCommitments(focusId) {
     });
     remove.setAttribute("aria-label", "Quitar compromiso: " + (item.text || "compromiso"));
     remove.title = "Quitar compromiso";
-    row.append(box, text, due, remove);
+    const owner = element("select", "commitment-owner");
+    owner.replaceChildren(...participantOptions(item.owner));
+    owner.value = item.owner ?? "";
+    owner.setAttribute("aria-label", "Participante responsable del compromiso");
+    owner.title = "Participante responsable";
+    owner.addEventListener("change", () => { item.owner = owner.value; });
+    row.append(box, text, remove, owner, due);
     if (item.id === focusId) queueMicrotask(() => text.focus());
     return row;
   }));
   if (focusId === "new") get("commitment-text").focus();
   updateCommitmentCount();
 }
+
+// Participantes escritos en la reunión (separados por comas), más el valor anterior si ya no está en la lista.
+function meetingParticipants() {
+  return [...new Set(taskForm.elements.meetingParticipants.value.split(/[,;\n]/).map((name) => name.trim()).filter(Boolean))];
+}
+function participantOptions(current = "") {
+  const names = meetingParticipants();
+  const options = [new Option(names.length ? "Sin participante" : "Escribe participantes arriba", ""), ...names.map((name) => new Option(name, name))];
+  if (current && !names.includes(current)) options.push(new Option(current + " (ya no participa)", current));
+  return options;
+}
+function refreshParticipantPickers() {
+  const picker = get("commitment-owner");
+  const chosen = picker.value;
+  picker.replaceChildren(...participantOptions());
+  picker.value = meetingParticipants().includes(chosen) ? chosen : "";
+  for (const [index, select] of [...get("commitment-list").querySelectorAll(".commitment-owner")].entries()) {
+    const current = meetingDraft[index]?.owner ?? "";
+    select.replaceChildren(...participantOptions(current));
+    select.value = current;
+  }
+}
+taskForm.elements.meetingParticipants.addEventListener("change", refreshParticipantPickers);
 
 function updateCommitmentCount() {
   const { done, total } = commitmentProgress({ meeting: { commitments: meetingDraft } });
@@ -1453,14 +1483,14 @@ function addCommitment() {
     input.focus();
     return;
   }
-  meetingDraft.push({ id: crypto.randomUUID(), text, due: get("commitment-due").value, done: false });
+  meetingDraft.push({ id: crypto.randomUUID(), text, due: get("commitment-due").value, owner: get("commitment-owner").value, done: false });
   input.value = "";
   get("commitment-due").value = "";
   renderCommitments();
   input.focus();
 }
 get("add-commitment").addEventListener("click", addCommitment);
-for (const id of ["commitment-text", "commitment-due"]) {
+for (const id of ["commitment-text", "commitment-due", "commitment-owner"]) {
   get(id).addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
