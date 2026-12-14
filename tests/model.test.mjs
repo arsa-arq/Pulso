@@ -587,13 +587,14 @@ test("sprints comunes a todos los tableros: unifica los de igual nombre", () => 
   assert.equal(shareSprints(data, "2026-12-10"), false);
 });
 
-test("alertas de vencimiento: hoy, 1 a 3 días y 4 a 7 días, sin terminadas ni vencidas", async () => {
+test("alertas de vencimiento: vencidas, hoy, 1 a 3 días y 4 a 7 días, sin terminadas", async () => {
   const { dueAlerts, dueAlertLevel } = await import("../src/model.js");
   assert.equal(dueAlertLevel(0), "today");
   assert.equal(dueAlertLevel(3), "three");
   assert.equal(dueAlertLevel(4), "seven");
   assert.equal(dueAlertLevel(8), "");
-  assert.equal(dueAlertLevel(-1), "");
+  assert.equal(dueAlertLevel(-1), "late");
+  assert.equal(dueAlertLevel(-30), "late");
   const board = { name: "A", stages: [{ id: "todo", name: "Por hacer" }, { id: "done", name: "Hecho", complete: true }], tasks: [
     { id: "1", title: "hoy", stage: "todo", due: "2026-12-14" },
     { id: "2", title: "tres", stage: "todo", due: "2026-12-17" },
@@ -603,5 +604,5 @@ test("alertas de vencimiento: hoy, 1 a 3 días y 4 a 7 días, sin terminadas ni 
     { id: "6", title: "hecha", stage: "done", due: "2026-12-14" },
   ] };
   const alerts = dueAlerts([board], "2026-12-14");
-  assert.deepEqual(alerts.map((item) => [item.task.id, item.level]), [["1", "today"], ["2", "three"], ["3", "seven"]]);
+  assert.deepEqual(alerts.map((item) => [item.task.id, item.level]), [["5", "late"], ["1", "today"], ["2", "three"], ["3", "seven"]]);
 });

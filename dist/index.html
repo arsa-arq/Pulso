@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=1505ee0be8">
-  <script src="app.js?v=aba5ed59ac" defer></script>
+  <link rel="stylesheet" href="style.css?v=970e7dc9fe">
+  <script src="app.js?v=844199d0e5" defer></script>
 </head>
 <body>
   <header class="top">
@@ -55,11 +55,11 @@
     <details class="summary">
       <summary><span class="icon icon-chart" aria-hidden="true"></span>Estadísticas de los tableros<span id="due-badges" class="due-badges"></span></summary>
       <table aria-label="Resumen de tableros">
-        <thead><tr><th scope="col">Tablero</th><th scope="col">Programadas</th><th scope="col">Terminadas</th><th scope="col" class="due-col today" title="Pendientes que vencen hoy">Hoy</th><th scope="col" class="due-col three" title="Pendientes que vencen en 1 a 3 días">3 días</th><th scope="col" class="due-col seven" title="Pendientes que vencen en 4 a 7 días">7 días</th></tr></thead>
+        <thead><tr><th scope="col">Tablero</th><th scope="col">Programadas</th><th scope="col">Terminadas</th><th scope="col" class="due-col late" title="Pendientes con la fecha ya pasada">Vencidas</th><th scope="col" class="due-col today" title="Pendientes que vencen hoy">Hoy</th><th scope="col" class="due-col three" title="Pendientes que vencen en 1 a 3 días">3 días</th><th scope="col" class="due-col seven" title="Pendientes que vencen en 4 a 7 días">7 días</th></tr></thead>
         <tbody id="board-summary"></tbody>
       </table>
       <section class="due-alerts" aria-labelledby="due-alerts-title">
-        <h3 id="due-alerts-title">Próximos vencimientos</h3>
+        <h3 id="due-alerts-title">Vencidas y próximos vencimientos</h3>
         <nav id="due-segments" class="segmented due-segments" aria-label="Segmentar por plazo"></nav>
         <ul id="due-list" class="due-list"></ul>
       </section>

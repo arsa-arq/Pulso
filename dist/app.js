@@ -1371,19 +1371,20 @@ function shareSprints(data, today = localDate(new Date())) {
 }
 
 // ---- Alertas de vencimiento para «Estadísticas de los tableros» ----
-// Segmentos sin solaparse: hoy (rojo), en 1 a 3 días (naranja) y en 4 a 7 días (amarillo).
+// Segmentos sin solaparse: vencidas (rojo oscuro, lo más crítico), hoy (rojo),
+// en 1 a 3 días (naranja) y en 4 a 7 días (amarillo).
 const dueAlertLevels = [
+  { id: "late", label: "Vencidas", hint: "Pendientes con la fecha ya pasada", max: -1 },
   { id: "today", label: "Hoy", hint: "Vencen hoy", max: 0 },
   { id: "three", label: "Próximos 3 días", hint: "Vencen en 1 a 3 días", max: 3 },
   { id: "seven", label: "Próximos 7 días", hint: "Vencen en 4 a 7 días", max: 7 },
 ];
 
 function dueAlertLevel(days) {
-  if (days < 0) return "";
   return dueAlertLevels.find((level) => days <= level.max)?.id ?? "";
 }
 
-// Tareas pendientes de todos los tableros que vencen entre hoy y dentro de 7 días, de la más cercana a la más lejana.
+// Tareas pendientes de todos los tableros vencidas o que vencen en los próximos 7 días, de la más atrasada a la más lejana.
 function dueAlerts(boards, today) {
   const alerts = [];
   for (const board of boards) {
@@ -3728,7 +3729,7 @@ function renderSummary(activeBoard) {
   }));
 
   if (dueSegment && !dueAlertLevels.some((level) => level.id === dueSegment)) dueSegment = "";
-  const segments = [{ id: "", label: "Todas", hint: "Todo lo que vence en los próximos 7 días" }, ...dueAlertLevels];
+  const segments = [{ id: "", label: "Todas", hint: "Vencidas y todo lo que vence en los próximos 7 días" }, ...dueAlertLevels];
   get("due-segments").replaceChildren(...segments.map((level) => {
     const count = level.id ? countFor(level.id) : alerts.length;
     const choice = button("due-segment " + (level.id || "all"), "", () => {
@@ -3743,7 +3744,7 @@ function renderSummary(activeBoard) {
   }));
 
   const visible = alerts.filter((item) => !dueSegment || item.level === dueSegment);
-  const when = (days, due) => days === 0 ? "vence hoy" : days === 1 ? "vence mañana" : `vence en ${days} días · ${dateFormat.format(new Date(due + "T00:00:00")).replace(/ de \d{4}$/, "")}`;
+  const when = (days, due) => days < 0 ? `venció hace ${-days} ${days === -1 ? "día" : "días"} · ${dateFormat.format(new Date(due + "T00:00:00")).replace(/ de \d{4}$/, "")}` : days === 0 ? "vence hoy" : days === 1 ? "vence mañana" : `vence en ${days} días · ${dateFormat.format(new Date(due + "T00:00:00")).replace(/ de \d{4}$/, "")}`;
   const list = get("due-list");
   list.replaceChildren(...visible.slice(0, 30).map((item) => {
     const row = element("li");
@@ -3761,7 +3762,7 @@ function renderSummary(activeBoard) {
     return row;
   }));
   if (!visible.length) {
-    const empty = { "": "Ninguna tarea pendiente vence en los próximos 7 días.", today: "Ninguna tarea pendiente vence hoy.", three: "Ninguna tarea pendiente vence en los próximos 3 días.", seven: "Ninguna tarea pendiente vence entre 4 y 7 días." };
+    const empty = { "": "Ninguna tarea pendiente está vencida ni vence en los próximos 7 días.", late: "Ninguna tarea pendiente está vencida.", today: "Ninguna tarea pendiente vence hoy.", three: "Ninguna tarea pendiente vence en los próximos 3 días.", seven: "Ninguna tarea pendiente vence entre 4 y 7 días." };
     list.append(element("li", "dashboard-empty", empty[dueSegment]));
   }
   if (visible.length > 30) list.append(element("li", "dashboard-empty", `Y ${visible.length - 30} más.`));

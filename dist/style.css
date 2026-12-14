@@ -988,13 +988,13 @@ dialog.settings-dialog{width:min(100% - 1.5rem,52rem)}
 .sprint-admin-fields label{display:grid;gap:.25rem}
 #sprint-admin-move-text{display:grid;gap:.3rem;margin:0;padding:.5rem .65rem;border-radius:8px;background:#f5f3ff;color:#3d2c9a;font-size:.8125rem;line-height:1.4}
 /* Alertas de vencimiento en «Estadísticas de los tableros»: hoy rojo, 3 días naranja, 7 días amarillo. */
-.summary{--due-today:#d92d20;--due-today-bg:#fdecea;--due-three:#ea6a0c;--due-three-bg:#fff0e3;--due-seven:#e0b000;--due-seven-bg:#fff8d6}
+.summary{--due-late:#7a1010;--due-late-bg:#f6d9d9;--due-today:#d92d20;--due-today-bg:#fdecea;--due-three:#ea6a0c;--due-three-bg:#fff0e3;--due-seven:#e0b000;--due-seven-bg:#fff8d6}
 .due-badges{display:inline-flex;flex-wrap:wrap;gap:.3rem;margin-inline-start:.4rem}
 .due-badge{font-size:.6875rem;font-weight:700;padding:.1rem .45rem;border-radius:999px;color:#fff;white-space:nowrap}
 .due-badge.today{background:var(--due-today)}
 .due-badge.three{background:var(--due-three)}
 .due-badge.seven{background:var(--due-seven);color:#3d2f00}
-.summary th.due-col,.summary td.due-col{width:9%;text-align:center}
+.summary th.due-col,.summary td.due-col{width:8.5%;text-align:center}
 .summary th.due-col.today{color:var(--due-today)}
 .summary th.due-col.three{color:var(--due-three)}
 .summary th.due-col.seven{color:#9a7600}
@@ -1028,3 +1028,9 @@ dialog.settings-dialog{width:min(100% - 1.5rem,52rem)}
 .due-tag.today{background:var(--due-today)}
 .due-tag.three{background:var(--due-three)}
 .due-tag.seven{background:var(--due-seven);color:#3d2f00}
+.due-badge.late,.due-tag.late{background:var(--due-late);color:#fff}
+.summary th.due-col.late{color:var(--due-late)}
+.summary td.due-col.late.has{background:var(--due-late-bg);color:var(--due-late)}
+.due-segment.late .due-dot{background:var(--due-late)}
+.due-segments .due-segment.late[aria-pressed="true"]{background:var(--due-late)!important}
+.due-row.late{border-left-color:var(--due-late);background:#fdf3f3}
