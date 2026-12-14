@@ -1074,3 +1074,16 @@ dialog.settings-dialog{width:min(100% - 1.5rem,52rem)}
 .proximity-range select{min-width:15rem}
 .proximity-kind{display:inline-block;margin-inline-end:.4rem;padding:0 .35rem;border-radius:4px;font-size:.6875rem;font-weight:700;vertical-align:1px;background:#e8e6f8;color:#3d2c9a}
 .proximity-kind.commitment{background:#e3f4ef;color:#0b6b56}
+.meeting-people{border:0;margin:0;padding:0;display:grid;gap:.35rem;min-width:0}
+.meeting-people legend{padding:0;margin-bottom:.3rem;font-weight:650}
+.meeting-people legend small{display:inline;margin-inline-start:.4rem}
+.meeting-chips{align-items:center}
+.person-add{display:inline-flex;align-items:center;gap:.2rem}
+.person-add input{width:8.5rem;min-height:32px;padding:.15rem .5rem;border-radius:999px;font-size:.8125rem}
+.person-add button{min-height:32px;padding:0 .55rem}
+.commitments legend{margin-bottom:.15rem}
+.commitment-item .check-text,.commitment-item select,.commitment-item input[type="date"],.commitment-item .check-remove{min-height:28px;height:28px}
+.commitment-item{padding-bottom:.2rem}
+.commitment-list{gap:.2rem}
+.meeting-people{gap:.2rem}
+[data-section="meeting"] .section-body{gap:.4rem}

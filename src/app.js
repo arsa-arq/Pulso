@@ -1384,8 +1384,8 @@ function loadMeeting(task) {
   meetingDraft = structuredClone(meeting?.commitments ?? []);
   get("commitment-text").value = "";
   get("commitment-due").value = "";
-  const people = new Set((editingBoard()?.owners ?? workspace.owners ?? []).map((owner) => owner?.name ?? owner).filter(Boolean));
-  get("meeting-people").replaceChildren(...[...people].map((name) => new Option(name)));
+  get("meeting-person").value = "";
+  renderMeetingPeople();
   renderCommitments();
   refreshParticipantPickers();
   updateMeetingSection();
@@ -1461,7 +1461,7 @@ function meetingParticipants() {
 }
 function participantOptions(current = "") {
   const names = meetingParticipants();
-  const options = [new Option(names.length ? "Sin participante" : "Escribe participantes arriba", ""), ...names.map((name) => new Option(name, name))];
+  const options = [new Option(names.length ? "Asignar a…" : "Elige participantes arriba", ""), ...names.map((name) => new Option(name, name))];
   if (current && !names.includes(current)) options.push(new Option(current + " (ya no participa)", current));
   return options;
 }
@@ -1476,7 +1476,46 @@ function refreshParticipantPickers() {
     select.value = current;
   }
 }
-taskForm.elements.meetingParticipants.addEventListener("change", refreshParticipantPickers);
+// Participantes: varias personas, como fichas (directorio de responsables + personas externas).
+function renderMeetingPeople() {
+  const chosen = meetingParticipants();
+  const keys = new Set(chosen.map(normalize));
+  const names = (editingBoard()?.owners ?? workspace.owners ?? []).map((owner) => owner?.name ?? owner).filter(Boolean);
+  for (const name of chosen) if (!names.some((item) => normalize(item) === normalize(name))) names.push(name);
+  get("meeting-people").replaceChildren(...names.map((name) => {
+    const label = element("label", "owner-chip");
+    const input = element("input");
+    input.type = "checkbox";
+    input.value = name;
+    input.checked = keys.has(normalize(name));
+    input.addEventListener("change", () => setMeetingParticipants(
+      [...get("meeting-people").querySelectorAll("input:checked")].map((box) => box.value)));
+    label.append(input, element("span", "", name));
+    return label;
+  }));
+  if (!names.length) get("meeting-people").append(element("span", "muted", "Sin personas en el directorio: agrégalas abajo."));
+  get("meeting-people-count").textContent = chosen.length ? `${chosen.length} ${chosen.length === 1 ? "persona" : "personas"}` : "";
+}
+function setMeetingParticipants(names) {
+  taskForm.elements.meetingParticipants.value = [...new Set(names.map((name) => name.trim()).filter(Boolean))].join(", ");
+  get("meeting-people-count").textContent = names.length ? `${names.length} ${names.length === 1 ? "persona" : "personas"}` : "";
+  refreshParticipantPickers();
+}
+function addMeetingPerson() {
+  const input = get("meeting-person");
+  const name = input.value.trim().replace(/[,;]/g, " ");
+  if (!name) return input.focus();
+  setMeetingParticipants([...meetingParticipants(), name]);
+  renderMeetingPeople();
+  input.value = "";
+  input.focus();
+}
+get("add-meeting-person").addEventListener("click", addMeetingPerson);
+get("meeting-person").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  addMeetingPerson();
+});
 
 function updateCommitmentCount() {
   const { done, total } = commitmentProgress({ meeting: { commitments: meetingDraft } });

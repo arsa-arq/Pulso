@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=212c97ad90">
-  <script src="app.js?v=04d2ef3a11" defer></script>
+  <link rel="stylesheet" href="style.css?v=2b38731af1">
+  <script src="app.js?v=db81d87b13" defer></script>
 </head>
 <body>
   <header class="top">
@@ -263,8 +263,11 @@
                 <label>Fecha<input type="date" name="meetingDate"></label>
                 <label>Tema<input name="meetingTopic" maxlength="160" placeholder="Asunto de la reunión"></label>
               </div>
-              <label>Participantes<input name="meetingParticipants" maxlength="600" list="meeting-people" placeholder="Nombres separados por comas"></label>
-              <datalist id="meeting-people"></datalist>
+              <fieldset class="owner-picker meeting-people">
+                <legend>Participantes <small id="meeting-people-count" class="field-hint"></small></legend>
+                <input type="hidden" name="meetingParticipants">
+                <div class="owner-chips meeting-chips"><span id="meeting-people" class="owner-chips"></span><span class="person-add"><input id="meeting-person" maxlength="80" placeholder="Otra persona" aria-label="Agregar participante fuera del directorio"><button id="add-meeting-person" type="button" class="quiet" aria-label="Agregar participante" title="Agregar participante">＋</button></span></div>
+              </fieldset>
               <fieldset class="commitments">
                 <legend>Compromisos</legend>
                 <ul id="commitment-list" class="checklist commitment-list"></ul>
