@@ -1346,3 +1346,32 @@ export function shareSprints(data, today = localDate(new Date())) {
   }
   return changed;
 }
+
+// ---- Alertas de vencimiento para «Estadísticas de los tableros» ----
+// Segmentos sin solaparse: hoy (rojo), en 1 a 3 días (naranja) y en 4 a 7 días (amarillo).
+export const dueAlertLevels = [
+  { id: "today", label: "Hoy", hint: "Vencen hoy", max: 0 },
+  { id: "three", label: "Próximos 3 días", hint: "Vencen en 1 a 3 días", max: 3 },
+  { id: "seven", label: "Próximos 7 días", hint: "Vencen en 4 a 7 días", max: 7 },
+];
+
+export function dueAlertLevel(days) {
+  if (days < 0) return "";
+  return dueAlertLevels.find((level) => days <= level.max)?.id ?? "";
+}
+
+// Tareas pendientes de todos los tableros que vencen entre hoy y dentro de 7 días, de la más cercana a la más lejana.
+export function dueAlerts(boards, today) {
+  const alerts = [];
+  for (const board of boards) {
+    const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+    for (const task of board.tasks) {
+      const stage = stages.get(task.stage);
+      if (!task.due || stage?.complete) continue;
+      const days = daysBetween(today, task.due);
+      const level = dueAlertLevel(days);
+      if (level) alerts.push({ board, task, stage, days, level });
+    }
+  }
+  return alerts.sort((a, b) => a.days - b.days || a.board.name.localeCompare(b.board.name, "es") || a.task.title.localeCompare(b.task.title, "es"));
+}

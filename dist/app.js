@@ -1370,6 +1370,35 @@ function shareSprints(data, today = localDate(new Date())) {
   return changed;
 }
 
+// ---- Alertas de vencimiento para «Estadísticas de los tableros» ----
+// Segmentos sin solaparse: hoy (rojo), en 1 a 3 días (naranja) y en 4 a 7 días (amarillo).
+const dueAlertLevels = [
+  { id: "today", label: "Hoy", hint: "Vencen hoy", max: 0 },
+  { id: "three", label: "Próximos 3 días", hint: "Vencen en 1 a 3 días", max: 3 },
+  { id: "seven", label: "Próximos 7 días", hint: "Vencen en 4 a 7 días", max: 7 },
+];
+
+function dueAlertLevel(days) {
+  if (days < 0) return "";
+  return dueAlertLevels.find((level) => days <= level.max)?.id ?? "";
+}
+
+// Tareas pendientes de todos los tableros que vencen entre hoy y dentro de 7 días, de la más cercana a la más lejana.
+function dueAlerts(boards, today) {
+  const alerts = [];
+  for (const board of boards) {
+    const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+    for (const task of board.tasks) {
+      const stage = stages.get(task.stage);
+      if (!task.due || stage?.complete) continue;
+      const days = daysBetween(today, task.due);
+      const level = dueAlertLevel(days);
+      if (level) alerts.push({ board, task, stage, days, level });
+    }
+  }
+  return alerts.sort((a, b) => a.days - b.days || a.board.name.localeCompare(b.board.name, "es") || a.task.title.localeCompare(b.task.title, "es"));
+}
+
 // ---- src/storage.js ----
 // Almacenamiento: IndexedDB con respaldo en localStorage.
 
@@ -3665,7 +3694,14 @@ function composer(stage) {
   return form;
 }
 
+// Segmento elegido en «Próximos vencimientos»: "" = todos, o el id de un nivel de dueAlertLevels.
+let dueSegment = "";
+try { dueSegment = localStorage.getItem("pulso.dueSegment") ?? ""; } catch { /* Sin almacenamiento. */ }
+
 function renderSummary(activeBoard) {
+  const today = localDate(new Date());
+  const alerts = dueAlerts(workspace.boards, today);
+  const countFor = (level, board) => alerts.filter((item) => item.level === level && (!board || item.board === board)).length;
   const rows = workspace.boards.map((board) => {
     const completedIds = new Set(boardStages(board).filter((stage) => stage.complete).map((stage) => stage.id));
     const completed = board.tasks.filter((task) => completedIds.has(task.stage)).length;
@@ -3673,10 +3709,62 @@ function renderSummary(activeBoard) {
     const name = element("th", "", board.name);
     name.scope = "row";
     if (board.id === activeBoard.id) name.setAttribute("aria-current", "true");
-    row.append(name, element("td", "", board.tasks.length), element("td", "", completed));
+    row.append(name, element("td", "", board.tasks.length), element("td", "", completed),
+      ...dueAlertLevels.map((level) => {
+        const count = countFor(level.id, board);
+        const cell = element("td", "due-col " + level.id + (count ? " has" : ""), count ? String(count) : "–");
+        cell.title = `${level.hint}: ${count}`;
+        return cell;
+      }));
     return row;
   });
   get("board-summary").replaceChildren(...rows);
+
+  // Avisos visibles aunque el panel esté cerrado.
+  get("due-badges").replaceChildren(...dueAlertLevels.filter((level) => countFor(level.id)).map((level) => {
+    const badge = element("span", "due-badge " + level.id, `${level.label}: ${countFor(level.id)}`);
+    badge.title = `${level.hint}: ${countFor(level.id)} tarea(s) pendientes`;
+    return badge;
+  }));
+
+  if (dueSegment && !dueAlertLevels.some((level) => level.id === dueSegment)) dueSegment = "";
+  const segments = [{ id: "", label: "Todas", hint: "Todo lo que vence en los próximos 7 días" }, ...dueAlertLevels];
+  get("due-segments").replaceChildren(...segments.map((level) => {
+    const count = level.id ? countFor(level.id) : alerts.length;
+    const choice = button("due-segment " + (level.id || "all"), "", () => {
+      dueSegment = level.id;
+      try { localStorage.setItem("pulso.dueSegment", dueSegment); } catch { /* Sin almacenamiento. */ }
+      renderSummary(currentBoard());
+    });
+    choice.append(element("span", "due-dot", ""), element("span", "", level.label), element("span", "due-count", String(count)));
+    choice.title = level.hint;
+    choice.setAttribute("aria-pressed", String(dueSegment === level.id));
+    return choice;
+  }));
+
+  const visible = alerts.filter((item) => !dueSegment || item.level === dueSegment);
+  const when = (days, due) => days === 0 ? "vence hoy" : days === 1 ? "vence mañana" : `vence en ${days} días · ${dateFormat.format(new Date(due + "T00:00:00")).replace(/ de \d{4}$/, "")}`;
+  const list = get("due-list");
+  list.replaceChildren(...visible.slice(0, 30).map((item) => {
+    const row = element("li");
+    const open = button("due-row " + item.level, "", () => {
+      if (!selectBoard(item.board.id)) return;
+      render();
+      const board = currentBoard();
+      const task = board.tasks.find((candidate) => candidate.id === item.task.id);
+      if (task) openTask(task.stage, task);
+    });
+    open.append(element("span", "due-tag " + item.level, dueAlertLevels.find((level) => level.id === item.level).label),
+      element("strong", "", item.task.title),
+      element("small", "", [when(item.days, item.task.due), item.board.name, item.stage?.name, taskOwners(item.task).join(", ") || "Sin responsable"].filter(Boolean).join(" · ")));
+    row.append(open);
+    return row;
+  }));
+  if (!visible.length) {
+    const empty = { "": "Ninguna tarea pendiente vence en los próximos 7 días.", today: "Ninguna tarea pendiente vence hoy.", three: "Ninguna tarea pendiente vence en los próximos 3 días.", seven: "Ninguna tarea pendiente vence entre 4 y 7 días." };
+    list.append(element("li", "dashboard-empty", empty[dueSegment]));
+  }
+  if (visible.length > 30) list.append(element("li", "dashboard-empty", `Y ${visible.length - 30} más.`));
 }
 
 
