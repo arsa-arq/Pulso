@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=2b38731af1">
-  <script src="app.js?v=db81d87b13" defer></script>
+  <link rel="stylesheet" href="style.css?v=e3a850d2a0">
+  <script src="app.js?v=b7e4bc72b0" defer></script>
 </head>
 <body>
   <header class="top">
@@ -185,7 +185,10 @@
             <summary>General</summary>
             <div class="section-body">
               <label>Título<input name="title" maxlength="120" required autofocus></label>
-              <label>Descripción<textarea name="description" rows="3" maxlength="3000"></textarea></label>
+              <div class="rich-field"><span id="description-label" class="rich-label">Descripción</span>
+                <div id="description-toolbar" class="rich-toolbar" role="toolbar" aria-label="Formato de la descripción" aria-controls="description-editor"></div>
+                <div id="description-editor" class="rich-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="description-label" data-placeholder="Escribe la descripción…" spellcheck="true"></div>
+                <textarea name="description" hidden aria-hidden="true" tabindex="-1"></textarea></div>
             </div>
           </details>
           <details class="task-section" data-section="planning" open>

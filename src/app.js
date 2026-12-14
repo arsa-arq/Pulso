@@ -4,12 +4,13 @@ import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, shiftDate, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
   stageDelays, taskKind, kindLabels, storyPoints, moveTaskToBoard, taskOwners, setTaskOwners, ownerNames, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nameTaken, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
-  checklistProgress, cleanChecklist, shareOwners, managementReport, strategicReport, operationalReport, moveBoard, shareSprints, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, draftGoal, draftPending, weekFor, weekStartOf, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf, dueAlerts, dueAlertLevels, cleanMeeting, commitmentProgress, meetingCommitments, dueAlertLevel, daysBetween
+  checklistProgress, cleanChecklist, shareOwners, managementReport, strategicReport, operationalReport, moveBoard, shareSprints, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, draftGoal, draftPending, weekFor, weekStartOf, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf, dueAlerts, dueAlertLevels, cleanMeeting, commitmentProgress, meetingCommitments, dueAlertLevel, daysBetween, descriptionText
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { iconGallery, iconBackgrounds, iconSvg, legacyIcons } from "./icons.js";
 import { renderGantt, renderRoadmap, renderSprintChart, reportStatus, reportHelp } from "./charts.js";
 import { renderManagementReport, renderStrategicReport, renderOperationalReport } from "./reports.js";
+import { setupRichEditor } from "./richtext.js";
 import { syncState, updateSyncState, canLinkFile, canPickFolder, pickSaveFile, pickFolder, folderHasFile, writeFileHandle, filePermission } from "./sync.js";
 const daysUntil = (from, to) => Math.max(0, Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000));
 const shortDay = (value) => dateFormat.format(new Date(value + "T00:00:00"));
@@ -19,6 +20,7 @@ const settingsDialog = get("settings-dialog");
 const settingsForm = get("settings-form");
 const appSettings = () => workspace?.settings ?? defaultSettings;
 const taskForm = get("task-form");
+const descriptionEditor = setupRichEditor({ editor: get("description-editor"), toolbar: get("description-toolbar"), field: taskForm.elements.description });
 const boardDialog = get("board-dialog");
 const boardForm = get("board-form");
 const dashboardForm = get("dashboard-form");
@@ -302,7 +304,7 @@ function card(task, stage, today, stageTasks) {
     date.title = "Vencimiento: " + dateFormat.format(new Date(task.due + "T00:00:00"));
     meta.append(date);
   }
-  if (task.description) {
+  if (descriptionText(task.description)) {
     const description = element("span", "badge", "≡");
     description.title = "Tiene descripción";
     description.setAttribute("aria-label", "Tiene descripción");
@@ -1164,7 +1166,7 @@ function openTask(stage, task) {
   closeMovePanel();
   get("move-task").hidden = !task || Boolean(task.parentId) || workspace.boards.length < 2;
   taskForm.elements.title.value = task?.title ?? "";
-  taskForm.elements.description.value = task?.description ?? "";
+  descriptionEditor.set(task?.description ?? "");
   taskForm.elements.stage.value = stage;
   taskForm.elements.due.value = task?.due ?? "";
   taskForm.elements.startDate.value = task?.startDate ?? "";
@@ -1840,7 +1842,7 @@ function saveTask(event, { stay = false } = {}) {
     participants: values.meetingParticipants, commitments: meetingDraft }) : null;
   for (const field of ["hasMeeting", "meetingDate", "meetingTopic", "meetingParticipants"]) delete values[field];
   const chosenOwners = taskOwners({ owners: selectedOwners() });
-  const task = { ...values, title, description: values.description.trim(), id: taskId ?? crypto.randomUUID(),
+  const task = { ...values, title, description: values.description, id: taskId ?? crypto.randomUUID(),
     kind, checklist: cleanChecklist(checklistDraft), meeting };
   // «Depende de» ya no se edita aquí: se conservan las dependencias guardadas (se ven y ajustan en el Gantt).
   if (!taskId) task.dependsOn = [];

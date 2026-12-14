@@ -289,6 +289,29 @@ export function stageDelays(board, today, now = Date.now()) {
   });
 }
 
+// Descripción con formato: se guarda como HTML limpio. Las descripciones antiguas son texto plano.
+export function isRichText(value) {
+  return /<\/?(p|div|br|strong|b|em|i|u|s|ul|ol|li|h3|h4|a|blockquote|pre|code)\b[^>]*>/i.test(String(value ?? ""));
+}
+
+const htmlEntities = { "&nbsp;": " ", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'", "&amp;": "&" };
+
+// Texto plano de una descripción (para correo, búsqueda e indicadores). Funciona sin DOM.
+export function descriptionText(value) {
+  const source = String(value ?? "");
+  if (!isRichText(source)) return source.trim();
+  return source
+    .replace(/<ol\b[^>]*>([\s\S]*?)<\/ol>/gi, (_, items) => { let n = 0; return items.replace(/<li\b[^>]*>/gi, () => `\n${++n}. `) + "\n"; })
+    .replace(/<li\b[^>]*>/gi, "\n• ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|h3|h4|blockquote|pre|ul|ol)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&(nbsp|lt|gt|quot|#39|amp);/g, (entity) => htmlEntities[entity])
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function statusEmail(board, task, today) {
   const stage = boardStages(board).find((item) => item.id === task.stage);
   const names = taskOwners(task);
@@ -296,7 +319,7 @@ export function statusEmail(board, task, today) {
   const sprint = board.sprints?.find((item) => item.id === task.sprintId);
   const day = (value) => value ? dateFormat.format(new Date(value + "T00:00:00")) : "";
   const overdue = !stage?.complete && task.due && task.due < today;
-  const description = (task.description || "").trim();
+  const description = descriptionText(task.description);
   const details = [
     `- Estado: ${stage?.name ?? "Sin estado"}${stage?.complete ? " (terminada)" : ""}`,
     task.priority && `- Prioridad: ${task.priority}`,
@@ -348,7 +371,7 @@ export function dueState(task, stage, today, soonDays = 2) {
 }
 
 export function matchesFilters(task, stage, filters, today) {
-  if (filters.search && !normalize(`${task.title} ${task.description ?? ""} ${task.epic ?? ""}`).includes(filters.search)) return false;
+  if (filters.search && !normalize(`${task.title} ${descriptionText(task.description)} ${task.epic ?? ""}`).includes(filters.search)) return false;
   if (filters.owner === "-" && taskOwners(task).length) return false;
   if (filters.owner && filters.owner !== "-" && !taskOwners(task).some((name) => normalize(name) === filters.owner)) return false;
   if (filters.priority === "-" && task.priority) return false;

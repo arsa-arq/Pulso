@@ -4,7 +4,8 @@ import {
   defaultStages, initialWorkspace, normalize, observeHistory, periodMetrics, prepareSprints,
   prepareWorkspace, recordSprintWork, statusEmail, placeTask, dueState, matchesFilters, initials, taskStatus, taskProgress, dashboardSummary, shiftDate, daysBetween, newBoard, defaultSprintFor, ensureFirstSprint, assignUnsprintedToWeekOne, nextSprint, nameTaken, boardPriorities, dependencyOptions, dependencyLinks, pendingPredecessors, recordStage, sprintTimeline, stageDelays, taskNeedsAttention, validateWorkspace,
   subtasksOf, subtaskProgress, checklistProgress, cleanChecklist, nestedOrder, isTopLevel, parentTask, shareOwners, managementReport, boardLife, taskLife,
-  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport, workTasks, taskExpected, taskEarned, taskExecution, moveBoard, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, shareSprints, isoWeek, weekFor, draftGoal
+  holidaysFor, easterSunday, isWorkingDay, workingDaysBetween, mergeHolidays, prepareSettings, taskOwners, setTaskOwners, ownerNames, moveTaskToBoard, taskKind, epicName, storyPoints, sprintInsights, cfdInsights, roadmapData, taskFinishedAt, deadlineCompliance, scheduleIndex, scheduleLevel, operationalReport, strategicReport, workTasks, taskExpected, taskEarned, taskExecution, moveBoard, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, shareSprints, isoWeek, weekFor, draftGoal,
+  descriptionText, isRichText
 } from "../src/model.js";
 
 const at = (day, time = "12:00") => new Date(`2026-03-${String(day).padStart(2, "0")}T${time}:00`).toISOString();
@@ -625,4 +626,12 @@ test("reuniones: limpia datos y lista compromisos por nivel", async () => {
   const levels = meetingCommitments([board], "2026-12-14").map((item) => [item.commitment.text, item.level]);
   assert.deepEqual(levels, [["Enviar acta", "late"], ["Revisar planos", "three"], ["Cotizar", "later"], ["Llamar", "done"]]);
   assert.equal(cleanMeeting(null), null);
+});
+
+test("descriptionText convierte la descripción con formato en texto plano", () => {
+  assert.equal(descriptionText("Línea 1\nLínea 2 "), "Línea 1\nLínea 2");
+  assert.equal(descriptionText("<h3>Alcance</h3><p><strong>Planos</strong> &amp; cortes</p><ul><li>Uno</li><li>Dos</li></ul><ol><li>A</li><li>B</li></ol>"),
+    "Alcance\nPlanos & cortes\n\n• Uno\n• Dos\n\n1. A\n2. B");
+  assert.equal(descriptionText("<p><br></p>"), "");
+  assert.equal(isRichText("a < b"), false);
 });
