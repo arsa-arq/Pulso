@@ -4,7 +4,7 @@ import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, shiftDate, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
   stageDelays, taskKind, kindLabels, storyPoints, moveTaskToBoard, taskOwners, setTaskOwners, ownerNames, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nameTaken, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
-  checklistProgress, cleanChecklist, shareOwners, managementReport, strategicReport, operationalReport, moveBoard, shareSprints, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, draftGoal, draftPending, weekFor, weekStartOf, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf, dueAlerts, dueAlertLevels, cleanMeeting, commitmentProgress, meetingCommitments
+  checklistProgress, cleanChecklist, shareOwners, managementReport, strategicReport, operationalReport, moveBoard, shareSprints, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, draftGoal, draftPending, weekFor, weekStartOf, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf, dueAlerts, dueAlertLevels, cleanMeeting, commitmentProgress, meetingCommitments, dueAlertLevel, daysBetween
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
 import { iconGallery, iconBackgrounds, iconSvg, legacyIcons } from "./icons.js";
@@ -447,9 +447,6 @@ function composer(stage) {
   return form;
 }
 
-// Segmento elegido en «Próximos vencimientos»: "" = todos, o el id de un nivel de dueAlertLevels.
-let dueSegment = "";
-try { dueSegment = localStorage.getItem("pulso.dueSegment") ?? ""; } catch { /* Sin almacenamiento. */ }
 
 function renderSummary(activeBoard) {
   const today = localDate(new Date());
@@ -486,46 +483,7 @@ function renderSummary(activeBoard) {
     badge.title = `${lateCommitments} compromiso(s) de reuniones sin cumplir con la fecha ya pasada`;
     get("due-badges").append(badge);
   }
-  renderCommitmentSummary(commitments);
-
-  if (dueSegment && !dueAlertLevels.some((level) => level.id === dueSegment)) dueSegment = "";
-  const segments = [{ id: "", label: "Todas", hint: "Vencidas y todo lo que vence en los próximos 7 días" }, ...dueAlertLevels];
-  get("due-segments").replaceChildren(...segments.map((level) => {
-    const count = level.id ? countFor(level.id) : alerts.length;
-    const choice = button("due-segment " + (level.id || "all"), "", () => {
-      dueSegment = level.id;
-      try { localStorage.setItem("pulso.dueSegment", dueSegment); } catch { /* Sin almacenamiento. */ }
-      renderSummary(currentBoard());
-    });
-    choice.append(element("span", "due-dot", ""), element("span", "", level.label), element("span", "due-count", String(count)));
-    choice.title = level.hint;
-    choice.setAttribute("aria-pressed", String(dueSegment === level.id));
-    return choice;
-  }));
-
-  const visible = alerts.filter((item) => !dueSegment || item.level === dueSegment);
-  const when = (days, due) => days < 0 ? `venció hace ${-days} ${days === -1 ? "día" : "días"} · ${dateFormat.format(new Date(due + "T00:00:00")).replace(/ de \d{4}$/, "")}` : days === 0 ? "vence hoy" : days === 1 ? "vence mañana" : `vence en ${days} días · ${dateFormat.format(new Date(due + "T00:00:00")).replace(/ de \d{4}$/, "")}`;
-  const list = get("due-list");
-  list.replaceChildren(...visible.slice(0, 30).map((item) => {
-    const row = element("li");
-    const open = button("due-row " + item.level, "", () => {
-      if (!selectBoard(item.board.id)) return;
-      render();
-      const board = currentBoard();
-      const task = board.tasks.find((candidate) => candidate.id === item.task.id);
-      if (task) openTask(task.stage, task);
-    });
-    open.append(element("span", "due-tag " + item.level, dueAlertLevels.find((level) => level.id === item.level).label),
-      element("strong", "", item.task.title),
-      element("small", "", [when(item.days, item.task.due), item.board.name, item.stage?.name, taskOwners(item.task).join(", ") || "Sin responsable"].filter(Boolean).join(" · ")));
-    row.append(open);
-    return row;
-  }));
-  if (!visible.length) {
-    const empty = { "": "Ninguna tarea pendiente está vencida ni vence en los próximos 7 días.", late: "Ninguna tarea pendiente está vencida.", today: "Ninguna tarea pendiente vence hoy.", three: "Ninguna tarea pendiente vence en los próximos 3 días.", seven: "Ninguna tarea pendiente vence entre 4 y 7 días." };
-    list.append(element("li", "dashboard-empty", empty[dueSegment]));
-  }
-  if (visible.length > 30) list.append(element("li", "dashboard-empty", `Y ${visible.length - 30} más.`));
+  renderProximity(alerts, commitments, today);
 }
 
 
@@ -539,59 +497,108 @@ function commitmentCell(items) {
   return cell;
 }
 
-// Filtro de «Compromisos de reuniones»: pending (pendientes), late (vencidos), week (vencen en 7 días), done (cumplidos), all.
-let commitmentSegment = "pending";
-try { commitmentSegment = localStorage.getItem("pulso.commitmentSegment") ?? "pending"; } catch { /* Sin almacenamiento. */ }
-function renderCommitmentSummary(commitments) {
-  const segments = [
-    { id: "pending", label: "Pendientes", hint: "Compromisos sin cumplir", test: (item) => item.level !== "done" },
-    { id: "late", label: "Vencidos", hint: "Sin cumplir y con la fecha ya pasada", test: (item) => item.level === "late" },
-    { id: "week", label: "Próximos 7 días", hint: "Sin cumplir, vencen hoy o en los próximos 7 días", test: (item) => ["today", "three", "seven"].includes(item.level) },
-    { id: "done", label: "Cumplidos", hint: "Compromisos marcados como cumplidos", test: (item) => item.level === "done" },
-    { id: "all", label: "Todos", hint: "Todos los compromisos", test: () => true },
-  ];
-  if (!segments.some((segment) => segment.id === commitmentSegment)) commitmentSegment = "pending";
-  const done = commitments.filter((item) => item.level === "done").length;
-  get("commitments-total").textContent = commitments.length ? `· ${done}/${commitments.length} cumplidos (${Math.round(done / commitments.length * 100)} %)` : "";
-  get("commitment-segments").replaceChildren(...segments.map((segment) => {
-    const choice = button("due-segment commit-" + segment.id, "", () => {
-      commitmentSegment = segment.id;
-      try { localStorage.setItem("pulso.commitmentSegment", commitmentSegment); } catch { /* Sin almacenamiento. */ }
-      renderCommitmentSummary(commitments);
-    });
-    choice.append(element("span", "due-dot", ""), element("span", "", segment.label), element("span", "due-count", String(commitments.filter(segment.test).length)));
-    choice.title = segment.hint;
-    choice.setAttribute("aria-pressed", String(commitmentSegment === segment.id));
+// Barra de filtros de «Estadísticas de los tableros»: qué ver (tareas, compromisos o ambos) y proximidad (días restantes).
+const proximityKinds = [
+  { id: "tasks", label: "Tareas", hint: "Tareas pendientes con vencimiento" },
+  { id: "commitments", label: "Compromisos de reuniones", hint: "Compromisos registrados en las reuniones de las tareas" },
+  { id: "all", label: "Ambos", hint: "Tareas y compromisos juntos" },
+];
+const proximityRanges = [
+  { id: "late", label: "Vencidos", test: (days) => days !== null && days < 0 },
+  { id: "0", label: "Hoy", test: (days) => days === 0 },
+  { id: "3", label: "Vencidos y próximos 3 días", test: (days) => days !== null && days <= 3 },
+  { id: "7", label: "Vencidos y próximos 7 días", test: (days) => days !== null && days <= 7 },
+  { id: "15", label: "Vencidos y próximos 15 días", test: (days) => days !== null && days <= 15 },
+  { id: "30", label: "Vencidos y próximos 30 días", test: (days) => days !== null && days <= 30 },
+  { id: "pending", label: "Todos los pendientes", test: () => true },
+  { id: "done", label: "Cumplidos (solo compromisos)", test: () => true, done: true },
+];
+let proximity = { kind: "all", range: "7" };
+try { proximity = { ...proximity, ...JSON.parse(localStorage.getItem("pulso.proximity") ?? "{}") }; } catch { /* Sin almacenamiento. */ }
+
+function renderProximity(alerts, commitments, today) {
+  if (!proximityKinds.some((item) => item.id === proximity.kind)) proximity.kind = "all";
+  if (!proximityRanges.some((item) => item.id === proximity.range)) proximity.range = "7";
+  if (proximity.kind === "tasks" && proximity.range === "done") proximity.range = "pending";
+  const save = () => {
+    try { localStorage.setItem("pulso.proximity", JSON.stringify(proximity)); } catch { /* Sin almacenamiento. */ }
+    renderProximity(alerts, commitments, today);
+  };
+  get("proximity-kind").replaceChildren(...proximityKinds.map((kind) => {
+    const choice = button("due-segment kind-" + kind.id, kind.label, () => { proximity.kind = kind.id; save(); });
+    choice.title = kind.hint;
+    choice.setAttribute("aria-pressed", String(proximity.kind === kind.id));
     return choice;
   }));
-  const visible = commitments.filter(segments.find((segment) => segment.id === commitmentSegment).test);
-  const tags = { late: "Vencido", today: "Hoy", three: "3 días", seven: "7 días", later: "Más adelante", done: "Cumplido" };
+  const rangePicker = get("proximity-range");
+  rangePicker.replaceChildren(...proximityRanges.filter((range) => proximity.kind !== "tasks" || !range.done).map((range) => new Option(range.label, range.id)));
+  rangePicker.value = proximity.range;
+  rangePicker.onchange = () => { proximity.range = rangePicker.value; save(); };
+
+  const range = proximityRanges.find((item) => item.id === proximity.range);
+  const items = [];
+  if (proximity.kind !== "commitments" && !range.done) {
+    for (const board of workspace.boards) {
+      const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
+      for (const task of board.tasks) {
+        const stage = stages.get(task.stage);
+        if (stage?.complete) continue;
+        const days = task.due ? daysBetween(today, task.due) : null;
+        if (range.test(days)) items.push({ kind: "task", board, task, stage, days, due: task.due, done: false, title: task.title });
+      }
+    }
+  }
+  if (proximity.kind !== "tasks") {
+    for (const item of commitments) {
+      if (Boolean(range.done) !== (item.level === "done") || !range.test(item.days)) continue;
+      items.push({ kind: "commitment", board: item.board, task: item.task, days: item.days, due: item.commitment.due, done: item.level === "done",
+        title: item.commitment.text, owner: item.commitment.owner, meeting: item.meeting });
+    }
+  }
+  items.sort((a, b) => (a.days === null) - (b.days === null) || (a.days ?? 0) - (b.days ?? 0)
+    || a.board.name.localeCompare(b.board.name, "es") || a.title.localeCompare(b.title, "es"));
+
+  const done = commitments.filter((item) => item.level === "done").length;
+  const taskCount = items.filter((item) => item.kind === "task").length;
+  const commitmentCount = items.length - taskCount;
+  get("proximity-total").textContent = [proximity.kind !== "commitments" && !range.done ? `${taskCount} ${taskCount === 1 ? "tarea" : "tareas"}` : "",
+    proximity.kind !== "tasks" ? `${commitmentCount} ${commitmentCount === 1 ? "compromiso" : "compromisos"}` : "",
+    proximity.kind !== "tasks" && commitments.length ? `${done}/${commitments.length} compromisos cumplidos (${Math.round(done / commitments.length * 100)} %)` : ""].filter(Boolean).join(" · ");
+
   const day = (date) => dateFormat.format(new Date(date + "T00:00:00")).replace(/ de \d{4}$/, "");
-  const when = (item) => !item.commitment.due ? "sin fecha" : item.level === "done" ? `fecha ${day(item.commitment.due)}`
-    : item.days < 0 ? `venció hace ${-item.days} ${item.days === -1 ? "día" : "días"} · ${day(item.commitment.due)}`
-    : item.days === 0 ? "vence hoy" : item.days === 1 ? "vence mañana" : `vence en ${item.days} días · ${day(item.commitment.due)}`;
-  const list = get("commitments-board-list");
-  list.replaceChildren(...visible.slice(0, 30).map((item) => {
+  const levelOf = (item) => item.done ? "done" : item.days === null ? "later" : dueAlertLevel(item.days) || "later";
+  const tagOf = (item) => item.done ? "Cumplido" : item.days === null ? "Sin fecha" : item.days < 0 ? `Vencido ${-item.days} d` : item.days === 0 ? "Hoy" : `${item.days} ${item.days === 1 ? "día" : "días"}`;
+  const when = (item) => !item.due ? "sin fecha" : item.done ? `fecha ${day(item.due)}`
+    : item.days < 0 ? `venció hace ${-item.days} ${item.days === -1 ? "día" : "días"} · ${day(item.due)}`
+    : item.days === 0 ? "vence hoy" : item.days === 1 ? "vence mañana" : `vence en ${item.days} días · ${day(item.due)}`;
+  const list = get("proximity-list");
+  list.replaceChildren(...items.slice(0, 40).map((item) => {
     const row = element("li");
-    const open = button("due-row " + item.level, "", () => {
+    const level = levelOf(item);
+    const open = button("due-row " + level, "", () => {
       if (!selectBoard(item.board.id)) return;
       render();
       const task = currentBoard().tasks.find((candidate) => candidate.id === item.task.id);
       if (task) openTask(task.stage, task);
     });
-    const meeting = [item.meeting.topic, item.meeting.date ? "reunión " + day(item.meeting.date) : ""].filter(Boolean).join(" · ");
-    open.append(element("span", "due-tag " + item.level, tags[item.level]),
-      element("strong", "", item.commitment.text),
-      element("small", "", [when(item), item.commitment.owner ? "👤 " + item.commitment.owner : "sin participante", item.task.title, meeting, item.board.name].filter(Boolean).join(" · ")));
+    const title = element("strong", "");
+    title.append(element("span", "proximity-kind " + item.kind, item.kind === "task" ? "Tarea" : "Compromiso"), document.createTextNode(item.title));
+    const details = item.kind === "task"
+      ? [when(item), item.board.name, item.stage?.name, taskOwners(item.task).join(", ") || "Sin responsable"]
+      : [when(item), item.owner ? "👤 " + item.owner : "sin participante", item.task.title,
+        [item.meeting.topic, item.meeting.date ? "reunión " + day(item.meeting.date) : ""].filter(Boolean).join(" · "), item.board.name];
+    open.append(element("span", "due-tag " + level, tagOf(item)), title, element("small", "", details.filter(Boolean).join(" · ")));
     row.append(open);
     return row;
   }));
-  if (!visible.length) {
-    list.append(element("li", "dashboard-empty", commitments.length ? "Ningún compromiso en este filtro."
-      : "Aún no hay compromisos. Activa Relaciones › Reuniones en una tarea para registrarlos."));
+  if (!items.length) {
+    list.append(element("li", "dashboard-empty", proximity.kind === "commitments" && !commitments.length
+      ? "Aún no hay compromisos. Activa Relaciones › Reuniones en una tarea para registrarlos."
+      : "Nada en este filtro."));
   }
-  if (visible.length > 30) list.append(element("li", "dashboard-empty", `Y ${visible.length - 30} más.`));
+  if (items.length > 40) list.append(element("li", "dashboard-empty", `Y ${items.length - 40} más.`));
 }
+
 
 let dashboardPeriodKey;
 let draftingSprintFor;

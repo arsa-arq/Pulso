@@ -1067,3 +1067,10 @@ dialog.settings-dialog{width:min(100% - 1.5rem,52rem)}
 /* Con reunión activa, las secciones apagadas (Subtareas/Lista de chequeo) muestran solo su título para dejar sitio. */
 #task-form:has(#has-meeting:checked) .task-section.section-off>.section-body{display:none}
 .commitment-list{gap:.3rem}
+/* Barra de filtros de Estadísticas de los tableros (tareas / compromisos y proximidad). */
+.proximity-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .8rem;margin:.2rem 0 .6rem;padding:.4rem .5rem;border:1px solid var(--line);border-radius:8px;background:var(--paper,#fff)}
+.proximity-bar .due-segments{margin:0!important}
+.proximity-range{display:inline-flex;align-items:center;gap:.4rem;font-size:.8125rem;font-weight:650}
+.proximity-range select{min-width:15rem}
+.proximity-kind{display:inline-block;margin-inline-end:.4rem;padding:0 .35rem;border-radius:4px;font-size:.6875rem;font-weight:700;vertical-align:1px;background:#e8e6f8;color:#3d2c9a}
+.proximity-kind.commitment{background:#e3f4ef;color:#0b6b56}
