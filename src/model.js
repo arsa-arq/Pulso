@@ -1376,3 +1376,40 @@ export function dueAlerts(boards, today) {
   }
   return alerts.sort((a, b) => a.days - b.days || a.board.name.localeCompare(b.board.name, "es") || a.task.title.localeCompare(b.task.title, "es"));
 }
+
+// ---- Reuniones de una tarea (Relaciones › Reuniones) ----
+// task.meeting = { date, topic, participants: [nombres], commitments: [{ id, text, due, done }] } o null.
+export function cleanMeeting(meeting) {
+  if (!meeting || typeof meeting !== "object") return null;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(meeting.date ?? "") ? meeting.date : "";
+  const participants = (Array.isArray(meeting.participants) ? meeting.participants : String(meeting.participants ?? "").split(/[,;\n]/))
+    .map((name) => String(name).trim().slice(0, 80)).filter(Boolean);
+  const commitments = (Array.isArray(meeting.commitments) ? meeting.commitments : [])
+    .map((item) => ({ id: String(item.id || crypto.randomUUID()), text: String(item.text ?? "").trim().slice(0, 200),
+      due: /^\d{4}-\d{2}-\d{2}$/.test(item.due ?? "") ? item.due : "", done: Boolean(item.done) }))
+    .filter((item) => item.text);
+  return { date, topic: String(meeting.topic ?? "").trim().slice(0, 160), participants: [...new Set(participants)], commitments };
+}
+
+export function commitmentProgress(task) {
+  const items = task?.meeting?.commitments ?? [];
+  return { done: items.filter((item) => item.done).length, total: items.length };
+}
+
+// Compromisos de reuniones de todos los tableros, para «Estadísticas de los tableros».
+// level: nivel de dueAlertLevels si está pendiente y vence en 7 días o antes; "later" pendiente más adelante o sin fecha; "done" cumplido.
+export function meetingCommitments(boards, today) {
+  const result = [];
+  for (const board of boards) {
+    for (const task of board.tasks) {
+      for (const commitment of task.meeting?.commitments ?? []) {
+        const days = commitment.due ? daysBetween(today, commitment.due) : null;
+        const level = commitment.done ? "done" : days === null ? "later" : dueAlertLevel(days) || "later";
+        result.push({ board, task, meeting: task.meeting, commitment, days, level });
+      }
+    }
+  }
+  const rank = (item) => item.level === "done" ? 2 : item.days === null ? 1 : 0;
+  return result.sort((a, b) => rank(a) - rank(b) || (a.days ?? 0) - (b.days ?? 0)
+    || a.board.name.localeCompare(b.board.name, "es") || a.commitment.text.localeCompare(b.commitment.text, "es"));
+}

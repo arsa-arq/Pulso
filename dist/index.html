@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=970e7dc9fe">
-  <script src="app.js?v=844199d0e5" defer></script>
+  <link rel="stylesheet" href="style.css?v=13deec45c6">
+  <script src="app.js?v=57eecc8436" defer></script>
 </head>
 <body>
   <header class="top">
@@ -55,13 +55,18 @@
     <details class="summary">
       <summary><span class="icon icon-chart" aria-hidden="true"></span>Estadísticas de los tableros<span id="due-badges" class="due-badges"></span></summary>
       <table aria-label="Resumen de tableros">
-        <thead><tr><th scope="col">Tablero</th><th scope="col">Programadas</th><th scope="col">Terminadas</th><th scope="col" class="due-col late" title="Pendientes con la fecha ya pasada">Vencidas</th><th scope="col" class="due-col today" title="Pendientes que vencen hoy">Hoy</th><th scope="col" class="due-col three" title="Pendientes que vencen en 1 a 3 días">3 días</th><th scope="col" class="due-col seven" title="Pendientes que vencen en 4 a 7 días">7 días</th></tr></thead>
+        <thead><tr><th scope="col">Tablero</th><th scope="col">Programadas</th><th scope="col">Terminadas</th><th scope="col" class="due-col late" title="Pendientes con la fecha ya pasada">Vencidas</th><th scope="col" class="due-col today" title="Pendientes que vencen hoy">Hoy</th><th scope="col" class="due-col three" title="Pendientes que vencen en 1 a 3 días">3 días</th><th scope="col" class="due-col seven" title="Pendientes que vencen en 4 a 7 días">7 días</th><th scope="col" class="commit-col" title="Compromisos de reuniones: pendientes / total. En rojo si hay vencidos">Compromisos</th></tr></thead>
         <tbody id="board-summary"></tbody>
       </table>
       <section class="due-alerts" aria-labelledby="due-alerts-title">
         <h3 id="due-alerts-title">Vencidas y próximos vencimientos</h3>
         <nav id="due-segments" class="segmented due-segments" aria-label="Segmentar por plazo"></nav>
         <ul id="due-list" class="due-list"></ul>
+      </section>
+      <section class="due-alerts commitments-summary" aria-labelledby="commitments-title">
+        <h3 id="commitments-title">Compromisos de reuniones <span id="commitments-total" class="commitments-total"></span></h3>
+        <nav id="commitment-segments" class="segmented due-segments" aria-label="Filtrar compromisos"></nav>
+        <ul id="commitments-board-list" class="due-list"></ul>
       </section>
     </details>
     </div>
@@ -223,6 +228,10 @@
                 <label class="owner-chip"><input type="checkbox" name="kindEpic" id="kind-epic"> Épica</label>
                 <label class="owner-chip"><input type="checkbox" name="kindDelivery" id="kind-delivery"> Entrega</label>
               </fieldset>
+              <fieldset class="kind-picker">
+                <legend>Reuniones <small class="field-hint">Activa la sección Reunión</small></legend>
+                <label class="owner-chip"><input type="checkbox" name="hasMeeting" id="has-meeting"> Requiere reunión</label>
+              </fieldset>
             </div>
           </details>
           </div>
@@ -247,6 +256,26 @@
                 <input id="checklist-text" maxlength="200" placeholder="Nuevo elemento" aria-label="Nuevo elemento de la lista de chequeo">
                 <button id="add-check" type="button" class="quiet">＋ Añadir</button>
               </div>
+            </div>
+          </details>
+          <details class="task-section" data-section="meeting" id="meeting-section" open hidden>
+            <summary>Reunión <span id="meeting-count" class="section-count"></span></summary>
+            <div class="section-body">
+              <div class="fields">
+                <label>Fecha<input type="date" name="meetingDate"></label>
+                <label>Tema<input name="meetingTopic" maxlength="160" placeholder="Asunto de la reunión"></label>
+              </div>
+              <label>Participantes<input name="meetingParticipants" maxlength="600" list="meeting-people" placeholder="Nombres separados por comas"></label>
+              <datalist id="meeting-people"></datalist>
+              <fieldset class="commitments">
+                <legend>Compromisos</legend>
+                <ul id="commitment-list" class="checklist commitment-list"></ul>
+                <div class="inline-add commitment-add">
+                  <input id="commitment-text" maxlength="200" placeholder="Nuevo compromiso" aria-label="Nuevo compromiso">
+                  <input id="commitment-due" type="date" aria-label="Fecha del compromiso" title="Fecha del compromiso">
+                  <button id="add-commitment" type="button" class="quiet">＋ Añadir</button>
+                </div>
+              </fieldset>
             </div>
           </details>
           </div>

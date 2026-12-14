@@ -606,3 +606,22 @@ test("alertas de vencimiento: vencidas, hoy, 1 a 3 días y 4 a 7 días, sin term
   const alerts = dueAlerts([board], "2026-12-14");
   assert.deepEqual(alerts.map((item) => [item.task.id, item.level]), [["5", "late"], ["1", "today"], ["2", "three"], ["3", "seven"]]);
 });
+
+test("reuniones: limpia datos y lista compromisos por nivel", async () => {
+  const { cleanMeeting, meetingCommitments, commitmentProgress } = await import("../src/model.js");
+  const meeting = cleanMeeting({ date: "2026-12-10", topic: " Obra ", participants: "Ana, Luis, Ana", commitments: [
+    { text: "Enviar acta", due: "2026-12-12", done: false },
+    { text: "Revisar planos", due: "2026-12-16", done: false },
+    { text: "Cotizar", due: "", done: false },
+    { text: "Llamar", due: "2026-12-01", done: true },
+    { text: "  " },
+  ] });
+  assert.deepEqual(meeting.participants, ["Ana", "Luis"]);
+  assert.equal(meeting.topic, "Obra");
+  assert.equal(meeting.commitments.length, 4);
+  assert.deepEqual(commitmentProgress({ meeting }), { done: 1, total: 4 });
+  const board = { name: "A", tasks: [{ id: "t", title: "T", meeting }, { id: "u", title: "U" }] };
+  const levels = meetingCommitments([board], "2026-12-14").map((item) => [item.commitment.text, item.level]);
+  assert.deepEqual(levels, [["Enviar acta", "late"], ["Revisar planos", "three"], ["Cotizar", "later"], ["Llamar", "done"]]);
+  assert.equal(cleanMeeting(null), null);
+});

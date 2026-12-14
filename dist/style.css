@@ -1034,3 +1034,27 @@ dialog.settings-dialog{width:min(100% - 1.5rem,52rem)}
 .due-segment.late .due-dot{background:var(--due-late)}
 .due-segments .due-segment.late[aria-pressed="true"]{background:var(--due-late)!important}
 .due-row.late{border-left-color:var(--due-late);background:#fdf3f3}
+/* Reunión (Relaciones › Reuniones) y sus compromisos. */
+.commitments{border:0;margin:0;padding:0;display:grid;gap:.35rem;min-width:0}
+.commitments legend{padding:0;margin-bottom:.3rem;font-weight:650}
+.commitment-item{grid-template-columns:auto minmax(0,1fr) 7.9rem auto;gap:.3rem}
+.commitment-item .commitment-date{padding:.25rem .3rem;font-size:.8125rem}
+.commitment-item.late .commitment-date{color:#a8160c;border-color:#e8a29b}
+.commitment-item.done .check-text{text-decoration:line-through;color:var(--muted)}
+.commitment-add #commitment-due{flex:0 0 7.9rem;padding:.25rem .3rem;font-size:.8125rem}
+.summary th.commit-col,.summary td.commit-col{width:12%;text-align:center;white-space:nowrap}
+.summary:has(.commit-col) th:first-child{width:32%}
+.summary td.commit-col{color:var(--muted)}
+.summary td.commit-col.has-late{background:var(--due-late-bg);color:var(--due-late);font-weight:750}
+.commitments-total{text-transform:none;letter-spacing:0;font-weight:500}
+.due-tag.later{background:#5b6b80}
+.due-tag.done{background:#0b8a6f}
+.due-row.done{border-left-color:#0b8a6f}
+.due-row.done strong{text-decoration:line-through;color:var(--muted)}
+.due-row.later{border-left-color:#5b6b80}
+.due-segment.commit-late .due-dot{background:var(--due-late)}
+.due-segment.commit-week .due-dot{background:var(--due-three)}
+.due-segment.commit-done .due-dot{background:#0b8a6f}
+.due-segments .due-segment.commit-late[aria-pressed="true"]{background:var(--due-late)!important}
+.due-segments .due-segment.commit-week[aria-pressed="true"]{background:var(--due-three)!important}
+.due-segments .due-segment.commit-done[aria-pressed="true"]{background:#0b8a6f!important}
