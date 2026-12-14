@@ -55,7 +55,7 @@ function rpFigure(title, chart, legend = [], note = "") {
 // Ancho real disponible (en píxeles) para dibujar sin escalar el texto; mínimo 560 (en teléfono se desplaza).
 function rpWidth() {
   const body = document.getElementById("report-body");
-  return Math.max(560, Math.min(1100, (body?.clientWidth || 680) - 26));
+  return Math.max(560, Math.min(1800, (body?.clientWidth || 680) - 26));
 }
 function rpCanvas(width, height, label) {
   const canvas = rpSvg("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": label, class: "rp-svg" });
