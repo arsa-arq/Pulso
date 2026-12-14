@@ -1225,10 +1225,10 @@ export function sprintDraft(data, today = localDate(new Date())) {
 }
 
 // Crea el sprint semanal para todos los tableros. Las tareas no terminadas pasan solas cuando empieza (ver shareSprints).
-export function createSprint(data, fields) {
+export function createSprint(data, fields, today = localDate(new Date())) {
   const sprint = { id: crypto.randomUUID(), name: fields.name.trim(), start: fields.start, end: fields.end, goal: fields.goal ?? "" };
   data.sprints = [...(data.sprints ?? []), sprint];
-  shareSprints(data);
+  shareSprints(data, today);
   return { sprint };
 }
 

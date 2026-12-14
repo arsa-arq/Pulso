@@ -551,7 +551,7 @@ test("sprints semanales: nombre por número de semana, vigencia por fechas y pas
   board.tasks.splice(3);
   assert.equal(sprintProblem(data, { ...draft, start: "2026-12-07", end: "2026-12-13" }), "Esa semana ya tiene el sprint «Semana 50 · 2026».");
   assert.equal(sprintProblem(data, draft), "");
-  const { sprint } = createSprint(data, draft);
+  const { sprint } = createSprint(data, draft, "2026-12-10");
   assert.equal(board.tasks[0].sprintId, "s1", "no pasa antes de que empiece el nuevo sprint");
   assert.equal(activeSprint(data)?.id, "s1");
   shareSprints(data, "2026-12-15");
