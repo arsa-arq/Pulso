@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=fe4fc054dd">
-  <script src="app.js?v=d0557b335c" defer></script>
+  <link rel="stylesheet" href="style.css?v=c9edcffc87">
+  <script src="app.js?v=611b6958f6" defer></script>
 </head>
 <body>
   <header class="top">
@@ -59,7 +59,7 @@
         <label class="proximity-range">Proximidad<select id="proximity-range" title="Días restantes hasta el vencimiento o la fecha del compromiso"></select></label>
       </div>
       <table aria-label="Resumen de tableros">
-        <thead><tr><th scope="col">Tablero</th><th scope="col">Programadas</th><th scope="col">Terminadas</th><th scope="col" class="due-col late" title="Pendientes con la fecha ya pasada">Vencidas</th><th scope="col" class="due-col today" title="Pendientes que vencen hoy">Hoy</th><th scope="col" class="due-col three" title="Pendientes que vencen en 1 a 3 días">3 días</th><th scope="col" class="due-col seven" title="Pendientes que vencen en 4 a 7 días">7 días</th><th scope="col" class="commit-col" title="Compromisos de reuniones: pendientes / total. En rojo si hay vencidos">Compromisos</th></tr></thead>
+        <thead><tr><th scope="col">Tablero</th><th scope="col">Programadas</th><th scope="col">Terminadas</th><th scope="col" class="due-col late" title="Pendientes con la fecha ya pasada">Vencidas</th><th scope="col" class="due-col today" title="Pendientes que vencen hoy">Hoy</th><th scope="col" class="due-col tomorrow" title="Pendientes que vencen mañana">Mañana</th><th scope="col" class="due-col three" title="Pendientes que vencen en 2 a 3 días">3 días</th><th scope="col" class="due-col seven" title="Pendientes que vencen en 4 a 7 días">7 días</th><th scope="col" class="commit-col" title="Compromisos de reuniones: pendientes / total. En rojo si hay vencidos">Compromisos</th></tr></thead>
         <tbody id="board-summary"></tbody>
       </table>
       <section class="due-alerts" aria-labelledby="proximity-title">

@@ -1372,11 +1372,12 @@ export function shareSprints(data, today = localDate(new Date())) {
 
 // ---- Alertas de vencimiento para «Estadísticas de los tableros» ----
 // Segmentos sin solaparse: vencidas (rojo oscuro, lo más crítico), hoy (rojo),
-// en 1 a 3 días (naranja) y en 4 a 7 días (amarillo).
+// mañana (rojo anaranjado), en 2 a 3 días (naranja) y en 4 a 7 días (amarillo).
 export const dueAlertLevels = [
   { id: "late", label: "Vencidas", hint: "Pendientes con la fecha ya pasada", max: -1 },
   { id: "today", label: "Hoy", hint: "Vencen hoy", max: 0 },
-  { id: "three", label: "Próximos 3 días", hint: "Vencen en 1 a 3 días", max: 3 },
+  { id: "tomorrow", label: "Mañana", hint: "Vencen mañana", max: 1 },
+  { id: "three", label: "2 a 3 días", hint: "Vencen en 2 a 3 días", max: 3 },
   { id: "seven", label: "Próximos 7 días", hint: "Vencen en 4 a 7 días", max: 7 },
 ];
 

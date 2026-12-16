@@ -508,6 +508,7 @@ const proximityKinds = [
 const proximityRanges = [
   { id: "late", label: "Vencidos", test: (days) => days !== null && days < 0 },
   { id: "0", label: "Hoy", test: (days) => days === 0 },
+  { id: "1", label: "Mañana", test: (days) => days === 1 },
   { id: "3", label: "Vencidos y próximos 3 días", test: (days) => days !== null && days <= 3 },
   { id: "7", label: "Vencidos y próximos 7 días", test: (days) => days !== null && days <= 7 },
   { id: "15", label: "Vencidos y próximos 15 días", test: (days) => days !== null && days <= 15 },
