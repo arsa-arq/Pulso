@@ -638,3 +638,31 @@ test("descriptionText convierte la descripción con formato en texto plano", () 
   assert.equal(descriptionText("<p><br></p>"), "");
   assert.equal(isRichText("a < b"), false);
 });
+
+test("combineBoards une tableros, agrupa estados por nombre y conserva el tablero de cada tarea", async () => {
+  const { combineBoards, dashboardSummary, roadmapData } = await import("../src/model.js");
+  const sprint = { id: "s1", name: "Semana 1 · 2026", start: "2026-12-14", end: "2026-12-20" };
+  const a = { id: "a", name: "A", sprints: [sprint], activeSprintId: "s1", start: "2026-12-01", end: "2027-01-31",
+    tasks: [{ id: "t1", title: "Uno", stage: "todo", sprintId: "s1", history: [{ at: "2026-12-14T10:00:00Z", stage: "todo" }] }] };
+  const b = { id: "b", name: "B", sprints: [sprint], activeSprintId: "s1", start: "2026-11-01", end: "2027-03-01",
+    stages: [{ id: "x", name: "Por hacer" }, { id: "y", name: "Revisión" }, { id: "z", name: "Hechas", complete: true }],
+    sprintWork: { t2: [{ at: "2026-12-14T10:00:00Z", sprint: "s1", stage: "z", name: "Hechas", points: 3, done: true }] },
+    tasks: [{ id: "t2", title: "Dos", stage: "z", sprintId: "s1", points: 3, history: [{ at: "2026-12-14T10:00:00Z", stage: "z" }] }] };
+  assert.equal(combineBoards([a]), a);
+  const view = combineBoards([a, b], "Todos");
+  assert.equal(view.combined, true);
+  assert.deepEqual(view.stages.map((stage) => stage.name), ["Por hacer", "En curso", "Revisión", "Hechas"]);
+  assert.equal(view.tasks.length, 2);
+  const done = view.stages.find((stage) => stage.complete).id;
+  assert.equal(view.tasks.find((task) => task.id === "t2").stage, done);
+  assert.equal(view.tasks.find((task) => task.id === "t2").boardName, "B");
+  assert.equal(view.sprintWork.t2[0].stage, done);
+  assert.equal(view.start, "2026-11-01");
+  assert.equal(view.end, "2027-03-01");
+  const summary = dashboardSummary(view, sprint, "2026-12-17");
+  assert.equal(summary.total, 2);
+  assert.equal(summary.done, 1);
+  assert.equal(roadmapData(view, "2026-12-17").sprints[0].tasks, 2);
+  // Los datos originales no cambian.
+  assert.equal(b.tasks[0].stage, "z");
+});

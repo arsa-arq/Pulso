@@ -12,8 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pulso">
-  <link rel="stylesheet" href="style.css?v=c9edcffc87">
-  <script src="app.js?v=611b6958f6" defer></script>
+  <link rel="stylesheet" href="style.css?v=60dd4d181b">
+  <script src="app.js?v=abde6f6c68" defer></script>
 </head>
 <body>
   <header class="top">
@@ -116,6 +116,13 @@
         <div class="dash-title">
           <p id="dashboard-scope" class="dash-scope"></p>
           <a id="back-to-board" class="kanban-link" href="#board-title">← Ir al tablero de tareas</a>
+        </div>
+        <div id="dashboard-boards" class="dash-boards">
+          <label>Tableros<select id="dashboard-boards-mode" aria-describedby="dashboard-boards-hint"></select></label>
+          <fieldset id="dashboard-boards-list" class="dash-boards-list" hidden>
+            <legend>Tableros incluidos</legend>
+          </fieldset>
+          <p id="dashboard-boards-hint" class="visually-hidden">Elige un tablero, varios o todos. El Resumen, Gantt, Burndown, Burnup, Flujo acumulado y Roadmap mostrarán solo esa selección.</p>
         </div>
         <form id="dashboard-form">
           <label>Sprint<select id="sprint-picker"></select></label>

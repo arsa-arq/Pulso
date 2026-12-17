@@ -1113,3 +1113,12 @@ dialog.settings-dialog{width:min(100% - 1.5rem,52rem)}
 .summary td.due-col.tomorrow.has{background:var(--due-tomorrow-bg);color:#a8300a}
 .due-segment.tomorrow .due-dot{background:var(--due-tomorrow)}
 .due-row.tomorrow{border-left-color:var(--due-tomorrow)}
+/* Dashboard: selección de tableros (uno, varios o todos) */
+.dash-boards{display:flex;flex-wrap:wrap;align-items:end;gap:.4rem .6rem}
+.dash-boards>label{display:grid;gap:.15rem;font-size:.875rem;font-weight:650}
+.dash-boards select{width:min(100%,15rem)}
+.dash-boards-list{display:flex;flex-wrap:wrap;gap:.3rem;margin:0;padding:.3rem .5rem;border:1px solid var(--line);border-radius:8px;max-width:42rem}
+.dash-boards-list legend{font-size:.75rem;font-weight:650;color:var(--muted);padding:0 .25rem}
+.dash-boards-list label{display:inline-flex;align-items:center;gap:.3rem;padding:.15rem .5rem;border-radius:999px;background:var(--tint);font-size:.8125rem;cursor:pointer}
+.dash-boards-list label:has(input:checked){background:#e5e1fb;font-weight:600}
+.gx-board-tag{display:inline-block;margin-right:.3rem;padding:0 .35rem;border-radius:4px;background:#eceaf6;color:#4a3f8f;font-size:.7rem;font-weight:650}

@@ -3,7 +3,7 @@ import { get, element, button } from "./dom.js";
 import {
   boardStages, defaultPeriod, formatDuration, initialWorkspace, localDate, normalize, shiftDate, observeHistory,
   periodMetrics, prepareSprints, prepareWorkspace, recordSprintWork, recordStage, selectedSprint,
-  stageDelays, taskKind, kindLabels, storyPoints, moveTaskToBoard, taskOwners, setTaskOwners, ownerNames, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nameTaken, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
+  stageDelays, combineBoards, taskKind, kindLabels, storyPoints, moveTaskToBoard, taskOwners, setTaskOwners, ownerNames, statusEmail, storageKey, placeTask, dueState, matchesFilters, initials, dashboardSummary, newBoard, defaultSprintFor, boardPriorities, ownerColors, nameTaken, pendingPredecessors, taskNeedsAttention, validateWorkspace, dateFormat, durationNumber,
   checklistProgress, cleanChecklist, shareOwners, managementReport, strategicReport, operationalReport, moveBoard, shareSprints, activeSprint, unfinishedInSprint, sprintDraft, createSprint, sprintProblem, draftGoal, draftPending, weekFor, weekStartOf, boardLife, taskLife, defaultSettings, prepareSettings, calendarCountries, holidaysFor, mergeHolidays, workingDaysBetween, isTopLevel, parentTask, subtaskProgress, subtasksOf, dueAlerts, dueAlertLevels, cleanMeeting, commitmentProgress, meetingCommitments, dueAlertLevel, daysBetween, descriptionText
 } from "./model.js";
 import { formatBytes, openStorage } from "./storage.js";
@@ -613,6 +613,67 @@ function dashboardSprint(board) {
 }
 let reportView = "kanban";
 
+// Tableros que muestra el Dashboard: "one" (el tablero actual), "some" (los elegidos) o "all" (todos).
+let dashboardBoards = { mode: "one", ids: [] };
+try {
+  const saved = JSON.parse(localStorage.getItem("pulso.dashboardBoards") || "null");
+  if (saved && ["one", "some", "all"].includes(saved.mode)) dashboardBoards = { mode: saved.mode, ids: Array.isArray(saved.ids) ? saved.ids : [] };
+} catch {
+  // Sin almacenamiento: se muestra el tablero actual.
+}
+function saveDashboardBoards() {
+  try {
+    localStorage.setItem("pulso.dashboardBoards", JSON.stringify(dashboardBoards));
+  } catch {
+    // Sin almacenamiento: la selección solo dura esta sesión.
+  }
+}
+function dashboardSelection(board) {
+  if (dashboardBoards.mode === "all" && workspace.boards.length > 1) return workspace.boards;
+  if (dashboardBoards.mode === "some") {
+    const chosen = workspace.boards.filter((item) => dashboardBoards.ids.includes(item.id));
+    if (chosen.length) return chosen;
+  }
+  return [board];
+}
+function dashboardView(board) {
+  const boards = dashboardSelection(board);
+  const all = boards.length === workspace.boards.length && boards.length > 1;
+  return combineBoards(boards, all ? "Todos los tableros" : boards.map((item) => item.name).join(" + "));
+}
+function renderDashboardBoards(board) {
+  const picker = get("dashboard-boards-mode");
+  const boards = workspace.boards;
+  const mode = boards.length > 1 ? dashboardBoards.mode : "one";
+  picker.replaceChildren(
+    ...boards.map((item) => new Option(item.name, "one:" + item.id, false, mode === "one" && item.id === board.id)),
+    ...(boards.length > 1 ? [new Option("Varios tableros…", "some", false, mode === "some"), new Option(`Todos los tableros (${boards.length})`, "all", false, mode === "all")] : [])
+  );
+  const list = get("dashboard-boards-list");
+  list.hidden = mode !== "some";
+  const chosen = new Set(dashboardSelection(board).map((item) => item.id));
+  list.replaceChildren(list.querySelector("legend") ?? element("legend", "", "Tableros incluidos"), ...boards.map((item) => {
+    const label = element("label");
+    const box = element("input");
+    box.type = "checkbox";
+    box.value = item.id;
+    box.checked = chosen.has(item.id);
+    label.append(box, item.name);
+    return label;
+  }));
+}
+// Abre una tarea mostrada en el Dashboard: si es de otro tablero, cambia a ese tablero primero.
+function openDashboardTask(_stage, shown) {
+  const owner = workspace.boards.find((item) => item.tasks.some((task) => task.id === shown.id));
+  if (!owner) return;
+  if (owner.id !== currentBoard().id) {
+    selectBoard(owner.id);
+    render();
+  }
+  const task = currentBoard().tasks.find((item) => item.id === shown.id);
+  if (task) openTask(task.stage, task);
+}
+
 function renderBoardBrief(board) {
   const sprint = selectedSprint(board);
   const stages = new Map(boardStages(board).map((stage) => [stage.id, stage]));
@@ -659,13 +720,16 @@ function renderBoardBrief(board) {
 
 
 
-function renderDashboard(board) {
-  renderBoardBrief(board);
-  const sprint = draftingSprintFor === board.id ? undefined : dashboardSprint(board);
-  const period = sprint ?? (draftingSprintFor === board.id ? sprintDraft(workspace, localDate(new Date())) : { ...defaultPeriod(), name: "" });
-  get("sprint-picker").replaceChildren(new Option("Todo el tablero (sin sprint)", ""), ...(board.sprints ?? [])
-    .map((item) => new Option(item.name + (item.id === board.activeSprintId ? " (vigente)" : ""), item.id, false, item.id === sprint?.id)));
-  const periodKey = JSON.stringify([board.id, period, draftingSprintFor]);
+function renderDashboard(activeBoard) {
+  renderBoardBrief(activeBoard);
+  renderDashboardBoards(activeBoard);
+  const board = dashboardView(activeBoard);
+  const drafting = draftingSprintFor === activeBoard.id;
+  const sprint = drafting ? undefined : dashboardSprint(activeBoard);
+  const period = sprint ?? (drafting ? sprintDraft(workspace, localDate(new Date())) : { ...defaultPeriod(), name: "" });
+  get("sprint-picker").replaceChildren(new Option(board.combined ? "Todos los sprints (sin filtrar)" : "Todo el tablero (sin sprint)", ""), ...(activeBoard.sprints ?? [])
+    .map((item) => new Option(item.name + (item.id === activeBoard.activeSprintId ? " (vigente)" : ""), item.id, false, item.id === sprint?.id)));
+  const periodKey = JSON.stringify([activeBoard.id, period, draftingSprintFor]);
   if (periodKey !== dashboardPeriodKey) {
     for (const key of ["name", "start", "end", "goal"]) dashboardForm.elements[key].value = period[key];
     dashboardPeriodKey = periodKey;
@@ -675,14 +739,14 @@ function renderDashboard(board) {
   document.body.classList.toggle("gantt-wide", reportView === "gantt" && get("dashboard").open);
   get("report-content").replaceChildren();
   if (reportView === "roadmap") renderRoadmap(board);
-  else if (reportView === "gantt") renderGantt(board, { openTask, reschedule: rescheduleTask, calendar: appSettings().calendar });
+  else if (reportView === "gantt") renderGantt(board, { openTask: openDashboardTask, reschedule: rescheduleTask, calendar: appSettings().calendar });
   else if (reportView !== "kanban") renderSprintChart(board, sprint, reportView, appSettings().calendar);
   const today = localDate(new Date());
   get("dashboard-board").textContent = board.name;
-  get("dashboard-scope").textContent = sprint ? `${sprint.name} · ${dateFormat.format(new Date(sprint.start + "T00:00:00"))} – ${dateFormat.format(new Date(sprint.end + "T00:00:00"))}` : "Todo el tablero · últimos 14 días para las métricas del periodo";
+  get("dashboard-scope").textContent = sprint ? `${sprint.name} · ${dateFormat.format(new Date(sprint.start + "T00:00:00"))} – ${dateFormat.format(new Date(sprint.end + "T00:00:00"))}` : (board.combined ? "Todas las tareas de los tableros elegidos" : "Todo el tablero") + " · últimos 14 días para las métricas del periodo";
   const summary = dashboardSummary(board, sprint, today);
   const kpis = [
-    ["Tareas", summary.total, sprint ? "en el sprint" : "en el tablero", ""],
+    ["Tareas", summary.total, sprint ? "en el sprint" : board.combined ? "en los tableros" : "en el tablero", ""],
     ["Terminadas", `${summary.percent} %`, `${summary.done} de ${summary.total}`, "good"],
     ["Vencidas", summary.late, summary.late ? "requieren atención" : "ninguna", summary.late ? "critical" : ""],
     ["Bloqueadas", summary.blocked, summary.blocked ? "con motivo registrado" : "ninguna", summary.blocked ? "warning" : ""],
@@ -765,7 +829,7 @@ function renderOverviewInsights(board, sprint, summary, tasks, today, slowest) {
   const limit = shiftDate(today, 7);
   const open = tasks.filter((task) => !stages.get(task.stage)?.complete);
   const soon = open.filter((task) => task.due && task.due >= today && task.due <= limit && !task.blocked);
-  const scope = sprint ? `el sprint «${sprint.name}»` : "el tablero";
+  const scope = sprint ? `el sprint «${sprint.name}»` : board.combined ? "los tableros elegidos" : "el tablero";
   let status;
   if (!summary.total) status = reportStatus("info", "○", "Sin tareas", `Aún no hay tareas en ${scope}.`);
   else if (summary.done === summary.total) status = reportStatus("ok", "✓", "Todo terminado", `Las ${summary.total} tareas de ${scope} están terminadas.`);
@@ -790,9 +854,9 @@ function renderOverviewInsights(board, sprint, summary, tasks, today, slowest) {
   const list = get("dashboard-attention");
   list.replaceChildren(...reasons.slice(0, 8).map((item) => {
     const row = element("li");
-    const open = button("attention-row", "", () => openTask(item.task.stage, item.task));
+    const open = button("attention-row", "", () => openDashboardTask(item.task.stage, item.task));
     open.append(element("span", "attention-tag " + item.tone, item.label), element("strong", "", item.task.title),
-      element("small", "", [item.detail, item.stage, taskOwners(item.task).join(", ") || "Sin responsable"].filter(Boolean).join(" · ")));
+      element("small", "", [item.detail, item.task.boardName, item.stage, taskOwners(item.task).join(", ") || "Sin responsable"].filter(Boolean).join(" · ")));
     row.append(open);
     return row;
   }));
@@ -801,6 +865,7 @@ function renderOverviewInsights(board, sprint, summary, tasks, today, slowest) {
   get("attention-count").textContent = reasons.length ? `(${reasons.length})` : "";
   get("overview-help").replaceChildren(reportHelp("¿Cómo leer el resumen?", [
     "Los indicadores de arriba cubren el sprint seleccionado o, sin sprint, todo el tablero.",
+    "Con «Tableros» eliges un tablero, varios o todos: Resumen, Gantt, Burndown, Burnup, Flujo acumulado y Roadmap suman sus tareas. Los estados con el mismo nombre se agrupan.",
     "«Requiere atención» lista primero lo bloqueado, luego lo vencido y lo que vence en 7 días. Pulsa una fila para abrir la tarea.",
     "«Periodo» cuenta las tareas creadas y terminadas entre las fechas del sprint (o los últimos 14 días).",
     "«Carga por responsable»: la barra muestra en rojo lo vencido, en morado lo activo y en verde lo terminado. Una tarea con varios responsables cuenta para cada uno.",
@@ -809,7 +874,7 @@ function renderOverviewInsights(board, sprint, summary, tasks, today, slowest) {
 }
 
 function rescheduleTask(taskId, startDate, due, focusSelector) {
-  const boardId = currentBoard().id;
+  const boardId = workspace.boards.find((item) => item.tasks.some((task) => task.id === taskId))?.id ?? currentBoard().id;
   let title;
   if (!commit((next) => {
     const task = next.boards.find((item) => item.id === boardId)?.tasks.find((item) => item.id === taskId);
@@ -2389,6 +2454,34 @@ get("new-sprint").addEventListener("click", () => {
   get("sprint-editor").open = true;
   renderDashboard(currentBoard());
   dashboardForm.elements.start.focus();
+});
+get("dashboard-boards-mode").addEventListener("change", (event) => {
+  const value = event.target.value;
+  if (value.startsWith("one:")) {
+    dashboardBoards = { mode: "one", ids: dashboardBoards.ids };
+    saveDashboardBoards();
+    selectBoard(value.slice(4));
+    render();
+  } else {
+    if (value === "some" && !dashboardBoards.ids.some((id) => workspace.boards.some((item) => item.id === id))) dashboardBoards.ids = [currentBoard().id];
+    dashboardBoards = { mode: value, ids: dashboardBoards.ids };
+    saveDashboardBoards();
+    renderDashboard(currentBoard());
+  }
+  get("dashboard-boards-mode").focus();
+});
+get("dashboard-boards-list").addEventListener("change", (event) => {
+  const boxes = [...get("dashboard-boards-list").querySelectorAll("input[type=checkbox]")];
+  const ids = boxes.filter((box) => box.checked).map((box) => box.value);
+  // Siempre debe quedar al menos un tablero.
+  if (!ids.length) {
+    event.target.checked = true;
+    return;
+  }
+  dashboardBoards = { mode: "some", ids };
+  saveDashboardBoards();
+  renderDashboard(currentBoard());
+  get("dashboard-boards-list").querySelector(`input[value="${CSS.escape(event.target.value)}"]`)?.focus();
 });
 get("sprint-picker").addEventListener("change", (event) => {
   viewSprintId = event.target.value;

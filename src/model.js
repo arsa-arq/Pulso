@@ -1438,3 +1438,53 @@ export function meetingCommitments(boards, today) {
   return result.sort((a, b) => rank(a) - rank(b) || (a.days ?? 0) - (b.days ?? 0)
     || a.board.name.localeCompare(b.board.name, "es") || a.commitment.text.localeCompare(b.commitment.text, "es"));
 }
+
+// ---- Dashboard con varios tableros ----
+// Une los tableros elegidos en un tablero virtual (solo lectura) para el Dashboard.
+// Los estados con el mismo nombre se agrupan; cada tarea recuerda su tablero (boardId, boardName).
+export function combineBoards(boards, name = "") {
+  if (boards.length === 1) return boards[0];
+  const stages = [];
+  const byKey = new Map();
+  const stageMap = new Map();
+  for (const board of boards) {
+    for (const stage of boardStages(board)) {
+      const key = normalize(stage.name ?? "") + (stage.complete ? "|done" : "");
+      let merged = byKey.get(key);
+      if (!merged) {
+        merged = { ...stage, id: "m" + stages.length };
+        byKey.set(key, merged);
+        stages.push(merged);
+      }
+      stageMap.set(board.id + "\u0000" + stage.id, merged.id);
+    }
+  }
+  // Los terminados van al final, como en cada tablero.
+  stages.sort((left, right) => Number(Boolean(left.complete)) - Number(Boolean(right.complete)));
+  const mapStage = (board, id) => stageMap.get(board.id + "\u0000" + id) ?? id;
+  const tasks = [];
+  const sprintWork = {};
+  const owners = new Map();
+  const priorities = [];
+  for (const board of boards) {
+    for (const task of board.tasks) {
+      tasks.push({ ...task, stage: mapStage(board, task.stage), boardId: board.id, boardName: board.name,
+        history: (task.history ?? []).map((entry) => ({ ...entry, stage: mapStage(board, entry.stage) })) });
+    }
+    for (const [id, events] of Object.entries(board.sprintWork ?? {})) {
+      sprintWork[id] = events.map((entry) => ({ ...entry, stage: mapStage(board, entry.stage) }));
+    }
+    for (const owner of board.owners ?? []) if (!owners.has(normalize(owner.name))) owners.set(normalize(owner.name), owner);
+    for (const priority of boardPriorities(board)) if (!priorities.includes(priority)) priorities.push(priority);
+  }
+  const dates = (key) => boards.map((board) => board[key]).filter(Boolean).sort();
+  const sprints = new Map();
+  for (const board of boards) for (const sprint of board.sprints ?? []) if (!sprints.has(sprint.id)) sprints.set(sprint.id, sprint);
+  return {
+    id: "combined:" + boards.map((board) => board.id).join(","), combined: true,
+    name: name || `${boards.length} tableros`, boardNames: boards.map((board) => board.name),
+    stages, tasks, sprintWork, owners: [...owners.values()], priorities,
+    sprints: [...sprints.values()], activeSprintId: boards[0]?.activeSprintId,
+    start: dates("start")[0], end: dates("end").at(-1)
+  };
+}

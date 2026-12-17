@@ -713,7 +713,10 @@ export function renderGantt(board, { openTask, reschedule, calendar }) {
   const groupLabel = element("label", "gx-field", "Agrupar por");
   const groupPicker = element("select");
   groupPicker.id = "gantt-group";
-  groupPicker.append(...Array.from(ganttGroups, ([value, label]) => new Option(label, value, false, value === ganttView.group)));
+  // Con varios tableros, el Gantt también se puede agrupar por tablero.
+  const groupOptions = board.combined ? [["board", "Tablero"], ...ganttGroups] : [...ganttGroups];
+  if (!groupOptions.some(([value]) => value === ganttView.group)) ganttView.group = "owner";
+  groupPicker.append(...groupOptions.map(([value, label]) => new Option(label, value, false, value === ganttView.group)));
   groupPicker.addEventListener("change", () => {
     ganttView.group = groupPicker.value;
     refresh("#gantt-group");
@@ -825,7 +828,7 @@ export function renderGantt(board, { openTask, reschedule, calendar }) {
   const body = element("div", "gx-body");
   scroller.append(head, body);
 
-  const groupKey = (item) => ganttView.group === "owner" ? (taskOwners(item.task).join(", ") || "Sin responsable")
+  const groupKey = (item) => ganttView.group === "board" ? (item.task.boardName || "") : ganttView.group === "owner" ? (taskOwners(item.task).join(", ") || "Sin responsable")
     : ganttView.group === "epic" ? (epicName(board, item.task) || "Sin épica")
       : ganttView.group === "stage" ? (item.stage?.name ?? "Sin estado") : "";
   const groups = new Map();
@@ -937,7 +940,9 @@ function ganttRow(board, item, { offset, dayWidth, first, openTask, reschedule, 
     title.prepend(element("span", "gx-sub-mark", "↳ "));
     title.title = `Subtarea de «${parent.title}»`;
   }
-  title.append(element("small", "", `${stage?.name ?? "Sin estado"} · ${statusLabels[status]}`));
+  const detail = element("small", "", `${stage?.name ?? "Sin estado"} · ${statusLabels[status]}`);
+  if (board.combined && task.boardName && ganttView.group !== "board") detail.prepend(element("span", "gx-board-tag", task.boardName));
+  title.append(detail);
   if (conflicts.length) {
     const warning = element("small", "gx-conflict", `⚠ Conflicto con «${conflicts[0].from.title}»`);
     title.append(warning);
