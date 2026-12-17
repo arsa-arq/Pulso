@@ -1692,6 +1692,28 @@ get("subtask-title").addEventListener("keydown", (event) => {
   addSubtask();
 });
 
+let statusEmailDraft = null;
+
+// Copia el correo en HTML (títulos, indicadores y barras) y abre Gmail para pegarlo; sin portapapeles usa el texto plano.
+async function copyStatusEmail(email) {
+  await navigator.clipboard.write([new ClipboardItem({
+    "text/html": new Blob([email.html], { type: "text/html" }),
+    "text/plain": new Blob([email.body], { type: "text/plain" })
+  })]);
+}
+
+get("email-task").addEventListener("click", (event) => {
+  const email = statusEmailDraft;
+  if (!email || !navigator.clipboard?.write || typeof ClipboardItem === "undefined") return;
+  event.preventDefault();
+  const copying = copyStatusEmail(email);
+  const query = new URLSearchParams({ view: "cm", fs: "1", to: email.to, su: email.subject });
+  window.open(`https://mail.google.com/mail/?${query}`, "_blank", "noopener");
+  copying
+    .then(() => showToast("Informe copiado. En Gmail, haz clic en el cuerpo del mensaje y pulsa Ctrl+V.", "Copiar de nuevo", () => copyStatusEmail(email).catch(() => {})))
+    .catch(() => showToast("No se pudo copiar el informe con formato.", "Reintentar", () => copyStatusEmail(email).catch(() => {})));
+});
+
 function updateStatusEmail() {
   const link = get("email-task");
   const hint = get("email-task-hint");
@@ -1708,8 +1730,9 @@ function updateStatusEmail() {
   } else {
     link.removeAttribute("href");
   }
+  statusEmailDraft = ready ? email : null;
   hint.textContent = ready
-    ? `Abre Gmail en una pestaña nueva con un mensaje para ${email.to} con los datos guardados de la tarea. Revísalo y pulsa Enviar.`
+    ? `Copia el informe con formato y abre Gmail con un mensaje para ${email.to}. Pega con Ctrl+V en el cuerpo, revísalo y pulsa Enviar.`
     : !taskOwners(task).length
       ? "Asigna y guarda un responsable para enviarle el estado por correo."
       : `Añade el correo de ${ownerNames(taskOwners(task))} en Configurar tablero › Responsables.`;

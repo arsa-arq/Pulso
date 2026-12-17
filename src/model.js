@@ -312,6 +312,110 @@ export function descriptionText(value) {
     .trim();
 }
 
+// Correo de estado en HTML con estilos en línea (para pegar en Gmail): encabezado, indicadores y barras.
+const mailEscape = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+
+function priorityTone(priority) {
+  const value = normalize(priority ?? "");
+  if (/urgente|critica|alta|high/.test(value)) return ["#fde8e8", "#b42318"];
+  if (/media|normal|medium/.test(value)) return ["#fff4e0", "#b54708"];
+  if (/baja|low/.test(value)) return ["#e7f6ec", "#1e7a45"];
+  return ["#eef0f3", "#4a5565"];
+}
+
+function mailBar(percent, color, height = 12) {
+  const value = Math.max(0, Math.min(100, Math.round(percent)));
+  const filled = value ? `<td width="${value}%" style="background:${color};height:${height}px;font-size:0;line-height:0;border-radius:${height / 2}px 0 0 ${height / 2}px">&nbsp;</td>` : "";
+  const empty = value < 100 ? `<td width="${100 - value}%" style="background:#e6e9ee;height:${height}px;font-size:0;line-height:0">&nbsp;</td>` : "";
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border-radius:${height / 2}px;overflow:hidden"><tr>${filled}${empty}</tr></table>`;
+}
+
+function statusEmailHtml(data) {
+  const { board, task, today, stage, complete, parent, children, checklist, checks, progress, expected, pending, description, owners, sprint, day, stages, ownerLabel } = data;
+  const font = "font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif";
+  const green = "#1f5c3f";
+  const late = !complete && task.due && task.due < today;
+  const days = task.due ? daysBetween(today, task.due) : null;
+  const progressColor = complete ? "#1e7a45" : expected !== null && progress < expected ? "#d9480f" : "#2f6fde";
+  const [prioBg, prioFg] = priorityTone(task.priority);
+  const chip = (text, bg, fg) => `<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:${bg};color:${fg};font-size:12px;font-weight:600">${mailEscape(text)}</span>`;
+  const heading = (text) => `<tr><td style="padding:22px 28px 8px"><div style="${font};font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${green};border-bottom:2px solid #e3ebe6;padding-bottom:6px">${text}</div></td></tr>`;
+  const block = (content) => `<tr><td style="padding:4px 28px">${content}</td></tr>`;
+  const tile = (label, value, note, color) => `<td width="25%" valign="top" style="padding:6px"><div style="background:#f6f8fa;border:1px solid #e6e9ee;border-radius:10px;padding:12px 10px;text-align:center">
+    <div style="${font};font-size:11px;color:#667085;text-transform:uppercase;letter-spacing:.04em">${label}</div>
+    <div style="${font};font-size:22px;font-weight:700;color:${color};margin-top:4px">${value}</div>
+    <div style="${font};font-size:11px;color:#667085;margin-top:2px">${note}</div></div></td>`;
+  const dueValue = complete ? "✔" : days === null ? "—" : days < 0 ? `${-days}` : `${days}`;
+  const dueNoteShort = complete ? "terminada" : days === null ? "sin fecha de fin" : days < 0 ? `día${days === -1 ? "" : "s"} de atraso` : days === 0 ? "vence hoy" : `día${days === 1 ? "" : "s"} restante${days === 1 ? "" : "s"}`;
+  const dueColor = complete ? "#1e7a45" : days === null ? "#667085" : days < 0 ? "#b42318" : days <= 3 ? "#d9480f" : "#1e7a45";
+  const tiles = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+    ${tile("Avance", `${progress}%`, expected !== null ? `esperado ${expected}%` : complete ? "completada" : "real", progressColor)}
+    ${tile("Plazo", dueValue, dueNoteShort, dueColor)}
+    ${tile("Prioridad", `<span style="font-size:16px">${chip(task.priority || "Sin definir", prioBg, prioFg)}</span>`, "nivel", prioFg)}
+    ${tile(checks.total ? "Chequeo" : "Subtareas", checks.total ? `${checks.done}/${checks.total}` : children.length ? `${subtaskProgress(board, task.id).done}/${children.length}` : "—", checks.total ? "puntos cumplidos" : children.length ? "terminadas" : "no aplica", "#344054")}
+  </tr></table>`;
+  const row = (label, value) => `<tr><td width="34%" style="${font};font-size:13px;color:#667085;padding:7px 0;border-bottom:1px solid #f0f2f5">${label}</td><td style="${font};font-size:13px;color:#1d2939;font-weight:600;padding:7px 0;border-bottom:1px solid #f0f2f5">${value}</td></tr>`;
+  const general = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+    ${row("Responsable", `👤 ${mailEscape(owners)}`)}
+    ${row("Prioridad", chip(task.priority || "Sin definir", prioBg, prioFg))}
+    ${row("Estado", chip(`${stage?.name ?? "Sin estado"}${complete ? " ✔" : ""}`, complete ? "#e7f6ec" : "#e8f0fe", complete ? "#1e7a45" : "#1d4ed8"))}
+    ${task.kind && kindLabels[task.kind] ? row("Tipo", mailEscape(kindLabels[task.kind])) : ""}
+    ${sprint ? row("Sprint", mailEscape(sprint.name)) : ""}
+    ${parent ? row("Subtarea de", mailEscape(parent.title)) : ""}
+    ${task.points !== "" && task.points != null ? row("Puntos de historia", mailEscape(task.points)) : ""}
+    ${task.blocked ? row("Bloqueo", `<span style="color:#b42318">⛔ ${mailEscape(task.blocked)}</span>`) : ""}
+  </table>`;
+  // Línea de tiempo: inicio → hoy → fin.
+  let timeline = "";
+  if (task.startDate && task.due && task.due > task.startDate) {
+    const total = daysBetween(task.startDate, task.due);
+    const elapsed = Math.max(0, Math.min(total, daysBetween(task.startDate, today)));
+    timeline = `<div style="${font};font-size:12px;color:#667085;margin:10px 0 4px">Tiempo transcurrido: ${Math.round(elapsed / total * 100)}% del plazo (${elapsed} de ${total} días)</div>${mailBar(elapsed / total * 100, late ? "#b42318" : "#8aa79a", 8)}`;
+  }
+  const dates = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+    <td width="50%" style="padding:4px 6px 4px 0"><div style="border-left:4px solid ${green};background:#f6f8fa;padding:10px 12px;border-radius:6px"><div style="${font};font-size:11px;color:#667085;text-transform:uppercase">📅 Fecha de inicio</div><div style="${font};font-size:15px;font-weight:700;color:#1d2939">${mailEscape(day(task.startDate) || "Sin definir")}</div></div></td>
+    <td width="50%" style="padding:4px 0 4px 6px"><div style="border-left:4px solid ${dueColor};background:#f6f8fa;padding:10px 12px;border-radius:6px"><div style="${font};font-size:11px;color:#667085;text-transform:uppercase">🏁 Fecha de fin</div><div style="${font};font-size:15px;font-weight:700;color:#1d2939">${mailEscape(day(task.due) || "Sin definir")}</div><div style="${font};font-size:12px;color:${dueColor}">${mailEscape(data.dueNote.replace(/^ \(|\)$/g, ""))}</div></div></td>
+  </tr></table>${timeline}`;
+  const barLine = (label, value, color) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0"><tr>
+    <td width="26%" style="${font};font-size:13px;color:#344054">${label}</td><td width="60%">${mailBar(value, color)}</td><td width="14%" align="right" style="${font};font-size:13px;font-weight:700;color:${color}">${value}%</td></tr></table>`;
+  const advance = barLine("Avance real", progress, progressColor) +
+    (expected !== null ? barLine("Esperado a hoy", expected, "#98a2b3") : "") +
+    (expected !== null && progress < expected ? `<div style="${font};font-size:12px;color:#d9480f;margin-top:4px">⚠ Atraso de ${expected - progress} puntos frente a lo esperado.</div>` :
+      expected !== null ? `<div style="${font};font-size:12px;color:#1e7a45;margin-top:4px">✔ Al día con lo esperado.</div>` : "");
+  const checklistHtml = checklist.slice(0, 30).map((item) => `<tr><td width="28" valign="top" style="padding:5px 0;font-size:15px;color:${item.done ? "#1e7a45" : "#98a2b3"}">${item.done ? "☑" : "☐"}</td><td style="${font};font-size:13px;padding:5px 0;color:${item.done ? "#667085" : "#1d2939"};${item.done ? "text-decoration:line-through" : ""}">${mailEscape(item.text)}</td></tr>`).join("") +
+    (checklist.length > 30 ? `<tr><td></td><td style="${font};font-size:12px;color:#667085">… y ${checklist.length - 30} más</td></tr>` : "");
+  const th = (text, align = "left") => `<th align="${align}" style="${font};font-size:11px;color:#667085;text-transform:uppercase;font-weight:600;padding:6px 6px;border-bottom:2px solid #e6e9ee">${text}</th>`;
+  const td = (content, extra = "") => `<td style="${font};font-size:12px;color:#1d2939;padding:7px 6px;border-bottom:1px solid #f0f2f5;${extra}">${content}</td>`;
+  const childHtml = children.slice(0, 20).map((child) => {
+    const childStage = stages.find((item) => item.id === child.stage);
+    const value = emailProgress(board, child);
+    const [bg, fg] = priorityTone(child.priority);
+    const period = [day(child.startDate), day(child.due)].filter(Boolean).join(" → ");
+    return `<tr>${td(`<b>${mailEscape(child.title)}</b>`)}${td(mailEscape(ownerLabel(taskOwners(child))))}${td(child.priority ? chip(child.priority, bg, fg) : "—")}${td(mailEscape(period || "—"))}${td(`${mailBar(value, childStage?.complete ? "#1e7a45" : "#2f6fde", 8)}<div style="font-size:11px;color:#667085">${value}% · ${mailEscape(childStage?.name ?? "Sin estado")}</div>`, "width:22%")}</tr>`;
+  }).join("");
+  const pendingHtml = pending.slice(0, 15).map((item) => `<tr>${td(mailEscape(item.text))}${td(mailEscape(item.owner || "—"))}${td(item.due ? `<span style="color:${item.due < today ? "#b42318" : "#1d2939"}">${mailEscape(day(item.due))}${item.due < today ? " (vencido)" : ""}</span>` : "—")}</tr>`).join("");
+  const sections = [
+    heading("Resumen"), block(tiles),
+    heading("Datos generales"), block(general),
+    heading("Fechas"), block(dates),
+    heading("Avance"), block(advance),
+    checks.total ? heading(`Lista de chequeo · ${checks.done} de ${checks.total}`) + block(mailBar(checks.done / checks.total * 100, "#1e7a45", 8) + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px">${checklistHtml}</table>`) : "",
+    children.length ? heading(`Subtareas · ${subtaskProgress(board, task.id).done} de ${children.length} terminadas`) + block(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${th("Subtarea")}${th("Responsable")}${th("Prioridad")}${th("Fechas")}${th("Avance")}</tr>${childHtml}</table>`) : "",
+    pending.length ? heading(`Compromisos pendientes de reunión · ${pending.length}`) + block(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${th("Compromiso")}${th("Responsable")}${th("Fecha")}</tr>${pendingHtml}</table>`) : "",
+    description ? heading("Descripción") + block(`<div style="${font};font-size:13px;color:#344054;line-height:1.5;white-space:pre-wrap">${mailEscape(description.length > 600 ? description.slice(0, 600) + "…" : description)}</div>`) : ""
+  ].join("");
+  return `<div style="background:#eef2f0;padding:16px 0"><table role="presentation" width="640" align="center" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #dfe5e1">
+    <tr><td style="background:${green};padding:22px 28px">
+      <div style="${font};font-size:12px;color:#b9d3c6;letter-spacing:.08em;text-transform:uppercase">Pulso · Estado de la ${parent ? "subtarea" : "tarea"}</div>
+      <div style="${font};font-size:22px;font-weight:700;color:#ffffff;margin-top:4px">${mailEscape(task.title)}</div>
+      <div style="${font};font-size:13px;color:#d6e6dd;margin-top:4px">Tablero «${mailEscape(board.name)}»${late ? ` &nbsp;<span style="background:#b42318;color:#fff;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700">VENCIDA</span>` : ""}</div>
+    </td></tr>
+    <tr><td style="padding:18px 28px 0;${font};font-size:14px;color:#344054">${owners === "Sin asignar" ? "Hola" : `Hola ${mailEscape(owners)}`},<br>te comparto el estado actualizado de esta ${parent ? "subtarea" : "tarea"}.</td></tr>
+    ${sections}
+    <tr><td style="padding:22px 28px;${font};font-size:11px;color:#98a2b3;border-top:1px solid #f0f2f5;margin-top:16px">Enviado desde Pulso · ${mailEscape(day(today))}</td></tr>
+  </table></div>`;
+}
+
 // Avance de una tarea para el correo: si tiene subtareas, el promedio de ellas; si no, taskEarned.
 export function emailProgress(board, task) {
   const stage = boardStages(board).find((item) => item.id === task.stage);
@@ -382,6 +486,10 @@ export function statusEmail(board, task, today) {
   const pending = (task.meeting?.commitments ?? []).filter((item) => !item.done);
   const meetingRows = pending.slice(0, 15).map((item) =>
     `  • ${item.text}${item.owner ? ` — ${item.owner}` : ""}${item.due ? ` · ${day(item.due)}${item.due < today ? " (vencido)" : ""}` : ""}`);
+  const html = statusEmailHtml({
+    board, task, today, stage, complete, parent, children, checklist, checks, progress, expected, pending, description,
+    owners: ownerLabel(names.map((item, index) => profiles[index]?.name || item)), sprint, dueNote, day, stages, ownerLabel
+  });
   const name = ownerNames(names.map((item, index) => profiles[index]?.name || item));
   const lines = [
     name ? `Hola ${name},` : "Hola,",
@@ -400,7 +508,8 @@ export function statusEmail(board, task, today) {
   return {
     to: profiles.map((profile) => profile?.email).filter(Boolean).join(","),
     subject: `Estado de la ${parent ? "subtarea" : "tarea"}: ${task.title} · ${stage?.name ?? "Sin estado"} · ${progress} %`,
-    body: lines.join("\n")
+    body: lines.join("\n"),
+    html
   };
 }
 

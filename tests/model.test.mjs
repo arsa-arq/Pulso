@@ -163,6 +163,13 @@ test("statusEmail detalla responsable, fechas, avance, lista de chequeo, subtare
   assert.match(sub.body, /- Avance esperado a hoy: 50 %/);
   assert.match(sub.body, /LISTA DE CHEQUEO \(1 de 2\)\n  \[x\] Planos\n  \[ \] Memoria/);
   assert.match(sub.body, /SUBTAREAS\n  • Revisión — Hecho · 100 % · Luis · 4 de mar de 2026\n  • Firma — Por hacer · 0 % · Sin asignar · Prioridad Baja/);
+  assert.match(sub.html, /Pulso · Estado de la tarea/);
+  assert.match(sub.html, />Lista de chequeo · 1 de 2</);
+  assert.match(sub.html, /text-decoration:line-through">Planos</);
+  assert.match(sub.html, />Alta</);
+  assert.match(sub.html, /Subtareas · 1 de 2 terminadas/);
+  const unsafe = statusEmail({ ...board, tasks: [{ ...board.tasks[0], title: "<script>x</script>" }] }, { ...board.tasks[0], title: "<script>x</script>" }, "2026-03-06");
+  assert.doesNotMatch(unsafe.html, /<script>/, "escapa el texto de la tarea");
   const child = statusEmail(board, board.tasks[3], "2026-03-06");
   assert.match(child.subject, /^Estado de la subtarea: Firma/);
   assert.match(child.body, /- Subtarea de: Entrega/);
