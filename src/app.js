@@ -642,25 +642,24 @@ function dashboardView(board) {
   return combineBoards(boards, all ? "Todos los tableros" : boards.map((item) => item.name).join(" + "));
 }
 function renderDashboardBoards(board) {
-  const picker = get("dashboard-boards-mode");
   const boards = workspace.boards;
-  const mode = boards.length > 1 ? dashboardBoards.mode : "one";
-  picker.replaceChildren(
-    ...boards.map((item) => new Option(item.name, "one:" + item.id, false, mode === "one" && item.id === board.id)),
-    ...(boards.length > 1 ? [new Option("Varios tableros…", "some", false, mode === "some"), new Option(`Todos los tableros (${boards.length})`, "all", false, mode === "all")] : [])
-  );
-  const list = get("dashboard-boards-list");
-  list.hidden = mode !== "some";
   const chosen = new Set(dashboardSelection(board).map((item) => item.id));
-  list.replaceChildren(list.querySelector("legend") ?? element("legend", "", "Tableros incluidos"), ...boards.map((item) => {
-    const label = element("label");
-    const box = element("input");
-    box.type = "checkbox";
-    box.value = item.id;
-    box.checked = chosen.has(item.id);
-    label.append(box, item.name);
+  const all = chosen.size === boards.length;
+  get("dashboard-boards-text").textContent = all && boards.length > 1 ? `Todos los tableros (${boards.length})`
+    : chosen.size === 1 ? boards.find((item) => chosen.has(item.id))?.name ?? board.name : `${chosen.size} tableros`;
+  const list = get("dashboard-boards-list");
+  const box = (value, text, checked, className = "") => {
+    const label = element("label", className);
+    const input = element("input");
+    input.type = "checkbox";
+    input.value = value;
+    input.checked = checked;
+    label.append(input, text);
     return label;
-  }));
+  };
+  list.replaceChildren(list.querySelector("legend"),
+    ...(boards.length > 1 ? [box("*", "Todos los tableros", all, "dash-boards-all")] : []),
+    ...boards.map((item) => box(item.id, item.name, chosen.has(item.id))));
 }
 // Abre una tarea mostrada en el Dashboard: si es de otro tablero, cambia a ese tablero primero.
 function openDashboardTask(_stage, shown) {
@@ -865,7 +864,7 @@ function renderOverviewInsights(board, sprint, summary, tasks, today, slowest) {
   get("attention-count").textContent = reasons.length ? `(${reasons.length})` : "";
   get("overview-help").replaceChildren(reportHelp("¿Cómo leer el resumen?", [
     "Los indicadores de arriba cubren el sprint seleccionado o, sin sprint, todo el tablero.",
-    "Con «Tableros» eliges un tablero, varios o todos: Resumen, Gantt, Burndown, Burnup, Flujo acumulado y Roadmap suman sus tareas. Los estados con el mismo nombre se agrupan.",
+    "En la lista «Tableros» marcas un tablero, varios o todos: Resumen, Gantt, Burndown, Burnup, Flujo acumulado y Roadmap suman sus tareas. Los estados con el mismo nombre se agrupan.",
     "«Requiere atención» lista primero lo bloqueado, luego lo vencido y lo que vence en 7 días. Pulsa una fila para abrir la tarea.",
     "«Periodo» cuenta las tareas creadas y terminadas entre las fechas del sprint (o los últimos 14 días).",
     "«Carga por responsable»: la barra muestra en rojo lo vencido, en morado lo activo y en verde lo terminado. Una tarea con varios responsables cuenta para cada uno.",
@@ -2455,33 +2454,31 @@ get("new-sprint").addEventListener("click", () => {
   renderDashboard(currentBoard());
   dashboardForm.elements.start.focus();
 });
-get("dashboard-boards-mode").addEventListener("change", (event) => {
-  const value = event.target.value;
-  if (value.startsWith("one:")) {
-    dashboardBoards = { mode: "one", ids: dashboardBoards.ids };
-    saveDashboardBoards();
-    selectBoard(value.slice(4));
-    render();
-  } else {
-    if (value === "some" && !dashboardBoards.ids.some((id) => workspace.boards.some((item) => item.id === id))) dashboardBoards.ids = [currentBoard().id];
-    dashboardBoards = { mode: value, ids: dashboardBoards.ids };
-    saveDashboardBoards();
-    renderDashboard(currentBoard());
-  }
-  get("dashboard-boards-mode").focus();
-});
 get("dashboard-boards-list").addEventListener("change", (event) => {
-  const boxes = [...get("dashboard-boards-list").querySelectorAll("input[type=checkbox]")];
-  const ids = boxes.filter((box) => box.checked).map((box) => box.value);
+  const target = event.target;
+  const boxes = [...get("dashboard-boards-list").querySelectorAll("input[type=checkbox]:not([value='*'])")];
+  let ids = boxes.filter((box) => box.checked).map((box) => box.value);
+  if (target.value === "*") ids = target.checked ? workspace.boards.map((item) => item.id) : [currentBoard().id];
   // Siempre debe quedar al menos un tablero.
   if (!ids.length) {
-    event.target.checked = true;
+    target.checked = true;
     return;
   }
-  dashboardBoards = { mode: "some", ids };
+  dashboardBoards = ids.length === workspace.boards.length ? { mode: "all", ids } : { mode: "some", ids };
   saveDashboardBoards();
   renderDashboard(currentBoard());
-  get("dashboard-boards-list").querySelector(`input[value="${CSS.escape(event.target.value)}"]`)?.focus();
+  get("dashboard-boards-list").querySelector(`input[value="${CSS.escape(target.value)}"]`)?.focus();
+});
+// La lista desplegable se cierra al pulsar fuera de ella o con Escape.
+document.addEventListener("click", (event) => {
+  const menu = get("dashboard-boards-menu");
+  if (menu.open && !menu.contains(event.target)) menu.open = false;
+});
+get("dashboard-boards-menu").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !get("dashboard-boards-menu").open) return;
+  event.preventDefault();
+  get("dashboard-boards-menu").open = false;
+  get("dashboard-boards-menu").querySelector("summary").focus();
 });
 get("sprint-picker").addEventListener("change", (event) => {
   viewSprintId = event.target.value;
