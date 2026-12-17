@@ -129,14 +129,43 @@ test("statusEmail arma el correo de estado para el responsable", () => {
   const task = { title: "Planos", stage: "doing", owner: "ana pérez", due: "2026-03-01", blocked: "Falta firma", sprintId: "s", points: "", description: "" };
   const email = statusEmail(board, task, "2026-03-05");
   assert.equal(email.to, "ana@example.com");
-  assert.equal(email.subject, "Estado de la tarea: Planos · En curso");
+  assert.equal(email.subject, "Estado de la tarea: Planos · En curso · 50 %");
   assert.match(email.body, /^Hola Ana Pérez,/);
   assert.match(email.body, /- Estado: En curso\n/);
-  assert.match(email.body, /\(vencida\)/);
+  assert.match(email.body, /- Fecha de fin: .*\(vencida hace 4 días\)/);
+  assert.match(email.body, /- Responsable: Ana Pérez/);
+  assert.match(email.body, /- Prioridad: Sin definir/);
+  assert.match(email.body, /- Fecha de inicio: Sin definir/);
   assert.match(email.body, /- Bloqueo: Falta firma/);
   assert.match(email.body, /- Sprint: Sprint 3/);
-  assert.doesNotMatch(email.body, /Puntos|Prioridad|Descripción/);
+  assert.doesNotMatch(email.body, /Puntos|DESCRIPCIÓN|LISTA DE CHEQUEO/);
   assert.equal(statusEmail(board, { ...task, owner: "Luis" }, "2026-03-05").to, "", "sin correo si no está en el directorio");
+});
+
+test("statusEmail detalla responsable, fechas, avance, lista de chequeo, subtareas y prioridad", () => {
+  const board = {
+    name: "Obra", sprints: [], owners: [{ name: "Ana", email: "ana@example.com" }],
+    stages: [{ id: "todo", name: "Por hacer" }, { id: "doing", name: "En curso" }, { id: "done", name: "Hecho", complete: true }],
+    tasks: [
+      { id: "p", title: "Entrega", stage: "doing", owners: ["Ana"], priority: "Alta", startDate: "2026-03-01", due: "2026-03-11",
+        checklist: [{ id: "1", text: "Planos", done: true }, { id: "2", text: "Memoria", done: false }] },
+      { id: "c1", title: "Cálculo", stage: "done", parentId: "x", owners: ["Luis"] },
+      { id: "s1", title: "Revisión", stage: "done", parentId: "p", owners: ["Luis"], due: "2026-03-04" },
+      { id: "s2", title: "Firma", stage: "todo", parentId: "p", priority: "Baja" }
+    ]
+  };
+  const sub = statusEmail(board, board.tasks[0], "2026-03-06");
+  assert.match(sub.body, /- Responsable: Ana\n- Prioridad: Alta/);
+  assert.match(sub.body, /- Fecha de inicio: 1 de mar de 2026/);
+  assert.match(sub.body, /- Fecha de fin: 11 de mar de 2026 \(faltan 5 días\)/);
+  assert.match(sub.body, /- Duración prevista: 11 días/);
+  assert.match(sub.body, /- Avance: 50 % ▰▰▰▰▰▱▱▱▱▱/, "promedio de subtareas");
+  assert.match(sub.body, /- Avance esperado a hoy: 50 %/);
+  assert.match(sub.body, /LISTA DE CHEQUEO \(1 de 2\)\n  \[x\] Planos\n  \[ \] Memoria/);
+  assert.match(sub.body, /SUBTAREAS\n  • Revisión — Hecho · 100 % · Luis · 4 de mar de 2026\n  • Firma — Por hacer · 0 % · Sin asignar · Prioridad Baja/);
+  const child = statusEmail(board, board.tasks[3], "2026-03-06");
+  assert.match(child.subject, /^Estado de la subtarea: Firma/);
+  assert.match(child.body, /- Subtarea de: Entrega/);
 });
 
 test("placeTask reordena dentro del tablero", () => {
