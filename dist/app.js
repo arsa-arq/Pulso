@@ -344,6 +344,15 @@ function emailProgress(board, task) {
   return taskEarned(board, task);
 }
 
+// Icono de color según el nivel de prioridad (texto plano: funciona en el enlace de Gmail).
+function priorityIcon(priority) {
+  const value = normalize(priority ?? "");
+  if (/urgente|critica|alta|high/.test(value)) return "🔴";
+  if (/media|normal|medium/.test(value)) return "🟠";
+  if (/baja|low/.test(value)) return "🟢";
+  return "⚪";
+}
+
 function statusEmail(board, task, today) {
   const stages = boardStages(board);
   const stage = stages.find((item) => item.id === task.stage);
@@ -352,77 +361,98 @@ function statusEmail(board, task, today) {
   const sprint = board.sprints?.find((item) => item.id === task.sprintId);
   const day = (value) => value ? dateFormat.format(new Date(value + "T00:00:00")) : "";
   const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-  const bar = (percent) => "▰".repeat(Math.round(percent / 10)) + "▱".repeat(10 - Math.round(percent / 10));
+  const bar = (percent, fill = "🟩") => fill.repeat(Math.round(percent / 10)) + "⬜".repeat(10 - Math.round(percent / 10));
   const ownerLabel = (list) => list.length ? ownerNames(list) : "Sin asignar";
+  const rule = "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━";
   const complete = Boolean(stage?.complete);
   const parent = parentTask(board, task);
+  const kind = parent ? "subtarea" : "tarea";
   const children = subtasksOf(board, task.id);
   const checklist = Array.isArray(task.checklist) ? task.checklist : [];
   const checks = checklistProgress(task);
   const progress = emailProgress(board, task);
   const expected = complete ? null : taskExpected(task, today);
-  let dueNote = "";
-  if (task.due && complete) {
+  const days = task.due ? daysBetween(today, task.due) : null;
+  let plazo = "Sin fecha de fin";
+  if (complete) {
     const finished = taskFinishedAt(task);
-    dueNote = finished ? ` (terminada el ${day(finished)}${finished > task.due ? ", fuera de plazo" : ""})` : "";
-  } else if (task.due) {
-    const days = daysBetween(today, task.due);
-    dueNote = days < 0 ? ` (vencida hace ${plural(-days, "día")})` : days === 0 ? " (vence hoy)" : ` (faltan ${plural(days, "día")})`;
+    plazo = finished ? `✅ Terminada el ${day(finished)}${task.due && finished > task.due ? " (fuera de plazo)" : ""}` : "✅ Terminada";
+  } else if (days !== null) {
+    plazo = days < 0 ? `🚨 Vencida hace ${plural(-days, "día")}` : days === 0 ? "⚠️ Vence hoy" : days <= 3 ? `⚠️ Faltan ${plural(days, "día")}` : `🟢 Faltan ${plural(days, "día")}`;
   }
   const description = descriptionText(task.description);
-  const section = (title, rows) => rows.filter(Boolean).length ? ["", title, ...rows.filter(Boolean)] : [];
+  const section = (title, rows) => {
+    const list = rows.filter(Boolean);
+    return list.length ? ["", title, ...list] : [];
+  };
+  const ownerText = ownerLabel(names.map((item, index) => profiles[index]?.name || item));
+  const summary = [
+    `• Avance: ${progress} %  ${bar(progress, expected !== null && progress < expected ? "🟧" : "🟩")}`,
+    expected !== null && `• Esperado a hoy: ${expected} %  ${bar(expected, "🟦")}${progress < expected ? `  → atraso de ${expected - progress} puntos` : "  → al día"}`,
+    `• Plazo: ${plazo}`,
+    `• Prioridad: ${priorityIcon(task.priority)} ${task.priority || "Sin definir"}`
+  ];
   const general = [
-    `- Responsable: ${ownerLabel(names.map((item, index) => profiles[index]?.name || item))}`,
-    `- Prioridad: ${task.priority || "Sin definir"}`,
-    `- Estado: ${stage?.name ?? "Sin estado"}${complete ? " (terminada)" : ""}`,
-    task.kind && kindLabels[task.kind] && `- Tipo: ${kindLabels[task.kind]}`,
-    sprint && `- Sprint: ${sprint.name}`,
-    parent && `- Subtarea de: ${parent.title}`,
-    task.points !== "" && task.points != null && `- Puntos de historia: ${task.points}`,
-    task.epic && `- Épica o entrega: ${task.epic}`
+    `• Responsable: ${ownerText}`,
+    `• Estado: ${stage?.name ?? "Sin estado"}${complete ? " ✔" : ""}`,
+    task.kind && kindLabels[task.kind] && `• Tipo: ${kindLabels[task.kind]}`,
+    sprint && `• Sprint: ${sprint.name}`,
+    parent && `• Subtarea de: ${parent.title}`,
+    task.points !== "" && task.points != null && `• Puntos de historia: ${task.points}`,
+    task.epic && `• Épica o entrega: ${task.epic}`,
+    task.blocked && `• ⛔ Bloqueo: ${task.blocked}`
   ];
+  let elapsed = "";
+  if (task.startDate && task.due && task.due > task.startDate) {
+    const total = daysBetween(task.startDate, task.due);
+    const spent = Math.max(0, Math.min(total, daysBetween(task.startDate, today)));
+    const percent = Math.round(spent / total * 100);
+    elapsed = `• Tiempo transcurrido: ${percent} %  ${bar(percent, "🟦")}`;
+  }
   const dates = [
-    `- Fecha de inicio: ${day(task.startDate) || "Sin definir"}`,
-    `- Fecha de fin: ${day(task.due) || "Sin definir"}${dueNote}`,
-    task.startDate && task.due && task.due >= task.startDate && `- Duración prevista: ${plural(daysBetween(task.startDate, task.due) + 1, "día")}`
+    `• Inicio: ${day(task.startDate) || "Sin definir"}`,
+    `• Fin: ${day(task.due) || "Sin definir"}`,
+    task.startDate && task.due && task.due >= task.startDate && `• Duración prevista: ${plural(daysBetween(task.startDate, task.due) + 1, "día")}`,
+    elapsed
   ];
-  const advance = [
-    `- Avance: ${progress} % ${bar(progress)}`,
-    expected !== null && `- Avance esperado a hoy: ${expected} %${progress < expected ? ` (atraso de ${expected - progress} puntos)` : ""}`,
-    children.length && `- Subtareas terminadas: ${subtaskProgress(board, task.id).done} de ${children.length}`,
-    checks.total && `- Lista de chequeo: ${checks.done} de ${checks.total} puntos cumplidos`,
-    task.blocked && `- Bloqueo: ${task.blocked}`
-  ];
-  const checklistRows = checklist.slice(0, 30).map((item) => `  [${item.done ? "x" : " "}] ${item.text}`);
-  if (checklist.length > 30) checklistRows.push(`  … y ${checklist.length - 30} más`);
-  const childRows = children.slice(0, 20).map((child) => {
+  const checklistRows = checklist.slice(0, 30).map((item) => `   ${item.done ? "☑" : "☐"} ${item.text}`);
+  if (checklist.length > 30) checklistRows.push(`   … y ${checklist.length - 30} más`);
+  const childRows = children.slice(0, 20).flatMap((child) => {
     const childStage = stages.find((item) => item.id === child.stage);
-    const period = [day(child.startDate), day(child.due)].filter(Boolean).join(" a ");
-    return `  • ${child.title} — ${childStage?.name ?? "Sin estado"} · ${emailProgress(board, child)} % · ${ownerLabel(taskOwners(child))}` +
-      `${child.priority ? ` · Prioridad ${child.priority}` : ""}${period ? ` · ${period}` : ""}`;
+    const value = emailProgress(board, child);
+    const period = [day(child.startDate), day(child.due)].filter(Boolean).join(" → ");
+    return [`▸ ${child.title}`,
+      `   ${childStage?.complete ? "✅" : "◻"} ${childStage?.name ?? "Sin estado"} · ${value} % ${bar(value)}`,
+      `   👤 ${ownerLabel(taskOwners(child))} · ${priorityIcon(child.priority)} ${child.priority || "Sin prioridad"}${period ? ` · 📅 ${period}` : ""}`];
   });
-  if (children.length > 20) childRows.push(`  … y ${children.length - 20} más`);
+  if (children.length > 20) childRows.push(`… y ${children.length - 20} más`);
   const pending = (task.meeting?.commitments ?? []).filter((item) => !item.done);
   const meetingRows = pending.slice(0, 15).map((item) =>
-    `  • ${item.text}${item.owner ? ` — ${item.owner}` : ""}${item.due ? ` · ${day(item.due)}${item.due < today ? " (vencido)" : ""}` : ""}`);
+    `• ${item.text}${item.owner ? ` — ${item.owner}` : ""}${item.due ? ` · ${day(item.due)}${item.due < today ? " 🚨 vencido" : ""}` : ""}`);
   const name = ownerNames(names.map((item, index) => profiles[index]?.name || item));
   const lines = [
     name ? `Hola ${name},` : "Hola,",
     "",
-    `Te comparto el estado de la ${parent ? "subtarea" : "tarea"} «${task.title}» del tablero «${board.name}»:`,
-    ...section("DATOS GENERALES", general),
-    ...section("FECHAS", dates),
-    ...section("AVANCE", advance),
-    ...(checks.total ? section(`LISTA DE CHEQUEO (${checks.done} de ${checks.total})`, checklistRows) : []),
-    ...(children.length ? section("SUBTAREAS", childRows) : []),
-    ...(pending.length ? section(`COMPROMISOS PENDIENTES DE REUNIÓN (${pending.length})`, meetingRows) : []),
-    ...(description ? ["", "DESCRIPCIÓN", description.length > 600 ? description.slice(0, 600) + "…" : description] : []),
+    `Te comparto el estado actualizado de esta ${kind}:`,
     "",
-    "Enviado desde Pulso."
+    rule,
+    `📋 ${task.title.toUpperCase()}`,
+    `Tablero: ${board.name}${!complete && days !== null && days < 0 ? "  ·  🚨 VENCIDA" : ""}`,
+    rule,
+    ...section("📊 RESUMEN", summary),
+    ...section("👤 DATOS GENERALES", general),
+    ...section("📅 FECHAS", dates),
+    ...(checks.total ? section(`✅ LISTA DE CHEQUEO · ${checks.done} de ${checks.total} (${Math.round(checks.done / checks.total * 100)} %)`, checklistRows) : []),
+    ...(children.length ? section(`🧩 SUBTAREAS · ${subtaskProgress(board, task.id).done} de ${children.length} terminadas`, childRows) : []),
+    ...(pending.length ? section(`🤝 COMPROMISOS PENDIENTES · ${pending.length}`, meetingRows) : []),
+    ...(description ? ["", "📝 DESCRIPCIÓN", description.length > 600 ? description.slice(0, 600) + "…" : description] : []),
+    "",
+    rule,
+    `Enviado desde Pulso · ${day(today)}`
   ];
   return {
     to: profiles.map((profile) => profile?.email).filter(Boolean).join(","),
-    subject: `Estado de la ${parent ? "subtarea" : "tarea"}: ${task.title} · ${stage?.name ?? "Sin estado"} · ${progress} %`,
+    subject: `Estado de la ${kind}: ${task.title} · ${stage?.name ?? "Sin estado"} · ${progress} %`,
     body: lines.join("\n")
   };
 }
